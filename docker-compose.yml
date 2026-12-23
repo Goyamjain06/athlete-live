@@ -1,0 +1,34 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: athlete
+      POSTGRES_PASSWORD: local-dev-only
+      POSTGRES_DB: athlete_live
+    # Bound to localhost: tests on this machine need it, the network does not.
+    ports: ["127.0.0.1:5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Postgres runs these only when the volume is empty.
+      - ./db:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # -h forces TCP: during init Postgres listens only on its Unix socket, so
+      # a socket check would pass before the schema exists.
+      test: pg_isready -h 127.0.0.1 -U athlete -d athlete_live
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  server:
+    build: server
+    environment:
+      DATABASE_URL: postgresql://athlete:local-dev-only@db:5432/athlete_live
+    # Localhost only: there is no authentication yet.
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:

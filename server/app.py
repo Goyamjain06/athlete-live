@@ -1,0 +1,124 @@
+import os
+from contextlib import asynccontextmanager
+from typing import Annotated
+from uuid import UUID
+
+import asyncpg
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import AwareDatetime, BaseModel, Field
+
+
+# Every limit below matches a Postgres column type or a physical bound. Without
+# them a bad value would fail inside Postgres as a 500, and the device would
+# retry that batch forever.
+class Sample(BaseModel):
+    seq: int = Field(ge=0, le=2**63 - 1)
+    recorded_at: AwareDatetime
+    # Required but nullable: "no reading" must be stated, not implied by a missing key.
+    heart_rate: Annotated[int, Field(ge=0, le=300)] | None
+    motion_g: Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)] | None
+
+
+# OSError covers refused connections, DNS failures and timeouts. The others are
+# Postgres shutting down, starting up, or dropping a connection mid-request.
+DATABASE_UNAVAILABLE = (
+    OSError,
+    asyncpg.PostgresConnectionError,
+    asyncpg.OperatorInterventionError,
+)
+
+
+class Batch(BaseModel):
+    device_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    session_id: UUID
+    athlete_id: int = Field(ge=1, le=2**31 - 1)
+    simulated: bool
+    samples: list[Sample] = Field(min_length=1, max_length=500)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    async with asyncpg.create_pool(
+        os.environ["DATABASE_URL"], timeout=5, command_timeout=10
+    ) as pool:
+        app.state.pool = pool
+        yield
+
+
+app = FastAPI(title="athlete-live", lifespan=lifespan)
+
+
+# FastAPI's default handler echoes the bad input. Echoing NaN is not valid JSON,
+# so the 422 would turn into a 500 and the device would retry forever.
+@app.exception_handler(RequestValidationError)
+async def reject_invalid_batch(request: Request, error: RequestValidationError):
+    problems = [{"loc": e["loc"], "msg": e["msg"]} for e in error.errors()]
+    return JSONResponse({"detail": problems}, status_code=422)
+
+
+@app.post("/ingest")
+async def ingest(batch: Batch, request: Request):
+    try:
+        async with request.app.state.pool.acquire() as conn:
+            # The transaction commits when this block exits, so the 200 below is
+            # only ever sent for data that is already durable.
+            async with conn.transaction():
+                await claim_session(conn, batch)
+                inserted = await insert_samples(conn, batch)
+    except DATABASE_UNAVAILABLE:
+        raise database_unavailable()
+    except asyncpg.InterfaceError as error:
+        # If the connection dies mid-transaction, the rollback fails as well and
+        # hides the real cause. Any other InterfaceError is a bug in our code.
+        if isinstance(error.__context__, DATABASE_UNAVAILABLE):
+            raise database_unavailable()
+        raise
+    return {"inserted": len(inserted), "duplicates": len(batch.samples) - len(inserted)}
+
+
+def database_unavailable() -> HTTPException:
+    return HTTPException(503, "database unavailable, retry later")
+
+
+async def claim_session(conn: asyncpg.Connection, batch: Batch) -> None:
+    try:
+        await conn.execute(
+            """
+            INSERT INTO sessions (device_id, session_id, athlete_id, simulated)
+            VALUES ($1, $2, $3, $4)
+            ON CONFLICT DO NOTHING
+            """,
+            batch.device_id, batch.session_id, batch.athlete_id, batch.simulated,
+        )
+    except asyncpg.ForeignKeyViolationError:
+        raise HTTPException(422, f"unknown athlete_id {batch.athlete_id}")
+
+    session = await conn.fetchrow(
+        "SELECT athlete_id, simulated FROM sessions WHERE device_id = $1 AND session_id = $2",
+        batch.device_id, batch.session_id,
+    )
+    if session["athlete_id"] != batch.athlete_id:
+        raise HTTPException(409, "session already belongs to a different athlete")
+    if session["simulated"] != batch.simulated:
+        raise HTTPException(409, "session already has a different simulated flag")
+
+
+async def insert_samples(conn: asyncpg.Connection, batch: Batch) -> list[asyncpg.Record]:
+    return await conn.fetch(
+        """
+        INSERT INTO samples (device_id, session_id, seq, recorded_at, heart_rate, motion_g)
+        SELECT $1, $2, s.seq, s.recorded_at, s.heart_rate, s.motion_g
+        FROM unnest($3::bigint[], $4::timestamptz[], $5::smallint[], $6::real[])
+             AS s(seq, recorded_at, heart_rate, motion_g)
+        ON CONFLICT DO NOTHING
+        RETURNING seq
+        """,
+        batch.device_id,
+        batch.session_id,
+        [s.seq for s in batch.samples],
+        [s.recorded_at for s in batch.samples],
+        [s.heart_rate for s in batch.samples],
+        [s.motion_g for s in batch.samples],
+    )
