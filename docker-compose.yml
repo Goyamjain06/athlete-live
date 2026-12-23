@@ -20,7 +20,10 @@ services:
       retries: 15
 
   server:
-    build: server
+    build:
+      # The image needs web/ too, so the build starts from the project root.
+      context: .
+      dockerfile: server/Dockerfile
     environment:
       DATABASE_URL: postgresql://athlete:local-dev-only@db:5432/athlete_live
     # Localhost only: there is no authentication yet.

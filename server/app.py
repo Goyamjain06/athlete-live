@@ -1,13 +1,26 @@
+import asyncio
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
 import asyncpg
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import AwareDatetime, BaseModel, Field
+
+from live import LiveState, Reading, load_live_state
+
+WEB_DIR = Path(__file__).parents[1] / "web"
+
+PUSH_INTERVAL_S = 1
+# Sent even when nothing changed, so a browser can tell a quiet server from a
+# dead connection.
+HEARTBEAT_S = 5
+SEND_TIMEOUT_S = 5
 
 
 # Every limit below matches a Postgres column type or a physical bound. Without
@@ -44,6 +57,8 @@ async def lifespan(app: FastAPI):
         os.environ["DATABASE_URL"], timeout=5, command_timeout=10
     ) as pool:
         app.state.pool = pool
+        # Before the first request is accepted, so no upload can slip in between.
+        app.state.live = await load_live_state(pool)
         yield
 
 
@@ -65,7 +80,7 @@ async def ingest(batch: Batch, request: Request):
             # The transaction commits when this block exits, so the 200 below is
             # only ever sent for data that is already durable.
             async with conn.transaction():
-                await claim_session(conn, batch)
+                name = await claim_session(conn, batch)
                 inserted = await insert_samples(conn, batch)
     except DATABASE_UNAVAILABLE:
         raise database_unavailable()
@@ -75,14 +90,54 @@ async def ingest(batch: Batch, request: Request):
         if isinstance(error.__context__, DATABASE_UNAVAILABLE):
             raise database_unavailable()
         raise
+    if inserted:
+        newest = max(inserted, key=lambda row: row["seq"])
+        request.app.state.live.update(
+            Reading(
+                athlete_id=batch.athlete_id,
+                name=name,
+                simulated=batch.simulated,
+                device_id=batch.device_id,
+                session_id=batch.session_id,
+                **newest,
+            )
+        )
     return {"inserted": len(inserted), "duplicates": len(batch.samples) - len(inserted)}
+
+
+@app.websocket("/ws")
+async def watch(ws: WebSocket):
+    """Each viewer has its own loop and only reads shared state, so a slow one
+    delays nobody else. It skips to the newest values when it catches up."""
+    live: LiveState = ws.app.state.live
+    loop = asyncio.get_running_loop()
+    await ws.accept()
+    message_type = "snapshot"
+    sent_version = 0
+    last_sent = loop.time()
+    try:
+        while True:
+            version = live.version
+            athletes = live.changed_since(sent_version)
+            quiet = loop.time() - last_sent >= HEARTBEAT_S
+            if message_type == "snapshot" or athletes or quiet:
+                message = {"type": message_type, "athletes": athletes}
+                await asyncio.wait_for(ws.send_json(message), SEND_TIMEOUT_S)
+                message_type = "changes"
+                sent_version = version
+                last_sent = loop.time()
+            await asyncio.sleep(PUSH_INTERVAL_S)
+    except (WebSocketDisconnect, TimeoutError):
+        # Closed, or too slow. Returning closes the socket and the page reconnects.
+        return
 
 
 def database_unavailable() -> HTTPException:
     return HTTPException(503, "database unavailable, retry later")
 
 
-async def claim_session(conn: asyncpg.Connection, batch: Batch) -> None:
+async def claim_session(conn: asyncpg.Connection, batch: Batch) -> str:
+    """Returns the athlete's name."""
     try:
         await conn.execute(
             """
@@ -96,13 +151,18 @@ async def claim_session(conn: asyncpg.Connection, batch: Batch) -> None:
         raise HTTPException(422, f"unknown athlete_id {batch.athlete_id}")
 
     session = await conn.fetchrow(
-        "SELECT athlete_id, simulated FROM sessions WHERE device_id = $1 AND session_id = $2",
+        """
+        SELECT athlete_id, simulated, name
+        FROM sessions JOIN athletes USING (athlete_id)
+        WHERE device_id = $1 AND session_id = $2
+        """,
         batch.device_id, batch.session_id,
     )
     if session["athlete_id"] != batch.athlete_id:
         raise HTTPException(409, "session already belongs to a different athlete")
     if session["simulated"] != batch.simulated:
         raise HTTPException(409, "session already has a different simulated flag")
+    return session["name"]
 
 
 async def insert_samples(conn: asyncpg.Connection, batch: Batch) -> list[asyncpg.Record]:
@@ -113,7 +173,7 @@ async def insert_samples(conn: asyncpg.Connection, batch: Batch) -> list[asyncpg
         FROM unnest($3::bigint[], $4::timestamptz[], $5::smallint[], $6::real[])
              AS s(seq, recorded_at, heart_rate, motion_g)
         ON CONFLICT DO NOTHING
-        RETURNING seq
+        RETURNING seq, heart_rate, motion_g, recorded_at, received_at
         """,
         batch.device_id,
         batch.session_id,
@@ -122,3 +182,7 @@ async def insert_samples(conn: asyncpg.Connection, batch: Batch) -> list[asyncpg
         [s.heart_rate for s in batch.samples],
         [s.motion_g for s in batch.samples],
     )
+
+
+# Last, because "/" matches every path the routes above did not.
+app.mount("/", StaticFiles(directory=WEB_DIR, html=True))

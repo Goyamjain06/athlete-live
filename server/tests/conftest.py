@@ -32,7 +32,7 @@ class ServerProcess:
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
             try:
-                httpx.get(self.url + "/docs")
+                httpx.get(self.url)
                 return
             except httpx.ConnectError:
                 time.sleep(0.05)
@@ -74,6 +74,7 @@ def server(test_database):
 async def db(test_database):
     conn = await asyncpg.connect(TEST_URL)
     await conn.execute("TRUNCATE sessions, samples")
+    await conn.execute("DELETE FROM athletes WHERE athlete_id > 12")
     yield conn
     await conn.close()
 
@@ -82,3 +83,11 @@ async def db(test_database):
 async def client(server, db):
     async with httpx.AsyncClient(base_url=server.url, timeout=10) as http:
         yield http
+
+
+@pytest.fixture
+async def empty_server(server, db):
+    """Restarted after the tables were cleared, so its live state is empty too."""
+    server.kill()
+    server.start()
+    return server

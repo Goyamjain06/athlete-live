@@ -1,0 +1,76 @@
+:root {
+  --page: #f3f5f4;
+  --card: #ffffff;
+  --text: #17211d;
+  --muted: #5a6762;
+  --live: #0b6b4a;
+  --stale: #8a4b00;
+  --lost: #a3231f;
+}
+
+* { box-sizing: border-box; margin: 0; }
+
+/* Any display rule below would otherwise override the hidden attribute. */
+[hidden] { display: none !important; }
+
+body {
+  background: var(--page);
+  color: var(--text);
+  font: 16px/1.4 system-ui, sans-serif;
+}
+
+/* Stays visible while scrolling, so a lost connection is never off screen. */
+header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 12px 16px;
+  background: var(--card);
+  border-bottom: 1px solid #d5dcd9;
+}
+
+h1 { font-size: 18px; }
+#summary { color: var(--muted); }
+#connection { margin-left: auto; font-weight: 600; color: var(--live); }
+
+.disconnected header { background: var(--lost); }
+.disconnected h1,
+.disconnected #summary,
+.disconnected #connection { color: #ffffff; }
+
+main { padding: 16px; }
+
+#athletes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  padding: 12px;
+  background: var(--card);
+  border: 1px solid #d5dcd9;
+  border-top: 4px solid var(--live);
+  border-radius: 6px;
+}
+
+.name { font-size: 15px; overflow-wrap: anywhere; }
+.bpm { font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.unit, .motion, .simulated { color: var(--muted); font-size: 14px; }
+.status { font-weight: 600; color: var(--live); }
+.simulated { margin-top: 6px; }
+
+.card.stale, .card.no-reading { border-top-color: var(--stale); }
+.stale .status, .no-reading .status { color: var(--stale); }
+.stale .bpm { color: var(--muted); font-weight: 400; }
+
+.disconnected .card { border-top-color: var(--lost); }
+.disconnected .bpm { color: var(--muted); font-weight: 400; }
+.disconnected .status { color: var(--lost); }
+
+footer { padding: 0 16px 16px; color: var(--muted); font-size: 14px; }

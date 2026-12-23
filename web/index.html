@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>athlete-live</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script src="dashboard.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>athlete-live</h1>
+    <p id="summary"></p>
+    <p id="connection" role="status">Connecting…</p>
+  </header>
+
+  <main>
+    <p id="empty" hidden>No readings yet. Athletes appear here after their first upload.</p>
+    <ul id="athletes"></ul>
+  </main>
+
+  <footer>Not a medical device. Do not use it for health decisions.</footer>
+
+  <template id="card">
+    <li class="card">
+      <h2 class="name"></h2>
+      <p class="heart-rate"><span class="bpm"></span> <span class="unit">bpm</span></p>
+      <p class="status"></p>
+      <p class="motion"></p>
+      <p class="simulated">Simulated</p>
+    </li>
+  </template>
+</body>
+</html>
