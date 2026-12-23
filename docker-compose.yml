@@ -30,5 +30,17 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  device:
+    build: device
+    environment:
+      SERVER_URL: http://server:8000/ingest
+      DEVICE_ID: sim-1
+      ATHLETE_ID: 1
+      QUEUE_PATH: /data/queue.db
+    volumes:
+      - queue:/data
+    restart: unless-stopped
+
 volumes:
   pgdata:
+  queue:
