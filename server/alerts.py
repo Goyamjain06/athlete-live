@@ -26,9 +26,10 @@ async def apply_rules(
     state = state_from_json(saved_state) if saved_state else None
     samples = sorted((to_sample(row) for row in inserted), key=lambda s: s.seq)
 
-    if state is None or samples[0].seq <= state.last_seq:
-        # Samples arrived out of order. Replaying the session is slow but rare,
-        # and gives the alerts it would have had in the right order.
+    if state is None or state.totals is None or samples[0].seq <= state.last_seq:
+        # Samples arrived out of order, or the saved state is older than the totals.
+        # Replaying the session is slow but rare, and gives the alerts and totals it
+        # would have had in the right order.
         await conn.execute(
             "DELETE FROM alerts WHERE device_id = $1 AND session_id = $2", device_id, session_id
         )
@@ -57,6 +58,19 @@ async def apply_rules(
         device_id, session_id, state_to_json(outcome.state),
     )
     return outcome
+
+
+async def rebuild_totals(pool: asyncpg.Pool, device_id: str, session_id: UUID) -> State:
+    """For a session whose last upload was before totals existed."""
+    async with pool.acquire() as conn, conn.transaction():
+        saved_state = await conn.fetchval(
+            "SELECT rule_state FROM sessions WHERE device_id = $1 AND session_id = $2 FOR UPDATE",
+            device_id, session_id,
+        )
+        # An upload may have done it while this waited for the lock.
+        if saved_state and (state := state_from_json(saved_state)).totals is not None:
+            return state
+        return (await apply_rules(conn, device_id, session_id, saved_state, [])).state
 
 
 def alert_row(device_id: str, session_id: UUID, alert: Alert) -> tuple:

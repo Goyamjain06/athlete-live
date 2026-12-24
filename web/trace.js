@@ -73,7 +73,7 @@ export function drawHistory(canvas, history, now, colors) {
 
   const left = 40;
   const right = canvas.clientWidth - 8;
-  const top = 10;
+  const top = 30;
   const bottom = canvas.clientHeight - 26;
   // Poor readings are drawn too, so they must fit even though min and max skip them.
   const values = history.points.map((point) => point.heartRate).filter((bpm) => bpm !== null);
@@ -94,6 +94,7 @@ export function drawHistory(canvas, history, now, colors) {
     pen.lineTo(right, toY(bpm));
     pen.stroke();
   }
+  pen.fillText("bpm", left - 8, 8);
   pen.fillText("now", right, bottom + 16);
   pen.textAlign = "center";
   pen.fillText("5 min ago", (left + right) / 2, bottom + 16);

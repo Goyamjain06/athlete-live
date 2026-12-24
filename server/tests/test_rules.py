@@ -1,3 +1,4 @@
+import json
 import random
 
 import pytest
@@ -146,3 +147,47 @@ def test_split_batches_and_saved_state_give_the_same_result(seed):
         found |= {alert.start_seq: alert for alert in part.alerts}
     assert (state, verdicts, list(found.values())) == (whole.state, whole.verdicts, whole.alerts)
     assert whole.alerts
+
+
+# Session totals
+
+
+def totals(run):
+    return advance(State(), run).state.totals
+
+
+def test_zone_time_uses_the_zone_of_the_earlier_reading():
+    # 94 is below 50% of 190, 95 is exactly 50%, 114 is 60%, 133 is 70%, 152 is 80%, 171 is 90%.
+    run = samples((3, 94), (1, 95), (1, 114), (1, 133), (1, 152), (2, 171))
+    assert (totals(run).below_s, totals(run).zones_s) == (3, (1, 1, 1, 1, 1))
+
+
+def test_only_steps_of_at_most_2_5_seconds_count():
+    assert totals(samples((10, 120), step=2.5)).zones_s == (0, 7.5, 0, 0, 0)
+    assert totals(samples((10, 120), step=2.6)).zones_s == (0, 0, 0, 0, 0)
+
+
+def test_time_offline_or_with_a_bad_signal_is_in_no_zone():
+    # Good for 9 steps, 20 s without a heart rate, then good for 9 steps again.
+    assert totals(samples((10, 120), (20, None), (10, 120))).zones_s == (0, 18, 0, 0, 0)
+    # One bad reading ends the run, even if the good ones around it are 2 s apart.
+    assert totals(samples((10, 120), (1, 120, 9.0), (10, 120))).zones_s == (0, 18, 0, 0, 0)
+    offline = samples((10, 120)) + [Sample(10 + i, 300.0 + i, 120, 1.0) for i in range(10)]
+    assert totals(offline).zones_s == (0, 18, 0, 0, 0)
+
+
+def test_low_and_high_ignore_poor_readings():
+    run = samples((5, 120), (5, 122), (1, 220), (5, 121), (1, 40, 9.0))
+    assert (totals(run).low, totals(run).high) == (120, 122)
+
+
+def test_totals_start_at_the_first_sample_even_without_a_heart_rate():
+    assert totals(samples((5, None), (5, 120), start=50.0)).started_at == 50.0
+
+
+def test_state_saved_before_totals_existed_says_so():
+    saved = json.loads(state_to_json(advance(State(), samples((40, 190))).state))
+    del saved["totals"]
+    state = state_from_json(json.dumps(saved))
+    assert state.totals is None
+    assert state.alert.active is not None

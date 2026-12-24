@@ -7,7 +7,7 @@ from uuid import UUID
 import asyncpg
 
 from alerts import to_datetime, to_sample
-from rules import Alert, State, Verdict, advance, state_from_json
+from rules import Alert, State, Totals, Verdict, advance, state_from_json
 
 TRACE_LENGTH = timedelta(seconds=60)
 
@@ -56,7 +56,9 @@ class TracePoint:
 class Athlete:
     newest: Reading
     version: int = 0
-    alert: Alert | None = None  # open in the session of the newest reading
+    # Both belong to the session of the newest reading.
+    alert: Alert | None = None
+    totals: Totals | None = None
     trace: list[TracePoint] = field(default_factory=list)
 
 
@@ -71,7 +73,9 @@ class LiveState:
         self.version = 0
         self._athletes: dict[int, Athlete] = {}
 
-    def add(self, readings: list[Reading], open_alert: Alert | None) -> None:
+    def add(
+        self, readings: list[Reading], open_alert: Alert | None, totals: Totals | None = None
+    ) -> None:
         """All readings must come from one session. open_alert is its alert, if any."""
         self.version += 1
         trace_start = datetime.now(timezone.utc) - TRACE_LENGTH
@@ -96,8 +100,11 @@ class LiveState:
                 )
                 athlete.version = self.version
         # Late data from an older session can add a past alert, never a current one.
-        if athlete.newest.session == reading.session and athlete.alert != open_alert:
+        if athlete.newest.session == reading.session and (
+            (athlete.alert, athlete.totals) != (open_alert, totals)
+        ):
             athlete.alert = open_alert
+            athlete.totals = totals
             athlete.version = self.version
 
     def open_alert(self, athlete_id: int) -> tuple[str, UUID, int] | None:
@@ -110,26 +117,62 @@ class LiveState:
         """What a viewer that has seen `version` needs to reach `until`."""
         now = datetime.now(timezone.utc)
         return [
-            {
-                "athlete_id": a.newest.athlete_id,
-                "name": a.newest.name,
-                "simulated": a.newest.simulated,
-                "heart_rate": a.newest.heart_rate,
-                "motion_g": a.newest.motion_g,
-                "age_s": age_s(a.newest.taken_at, now),
-                "quality": a.newest.verdict.quality,
-                "reason": a.newest.verdict.reason,
-                "alert_age_s": alert_age_s(a, now),
-                # Only the points this viewer does not have yet.
-                "trace": [
-                    [age_s(p.taken_at, now), p.heart_rate, p.good]
-                    for p in a.trace
-                    if version < p.version <= until and p.taken_at >= now - TRACE_LENGTH
-                ],
-            }
-            for a in self._athletes.values()
-            if a.version > version
+            describe(a, version, until, now) for a in self._athletes.values() if a.version > version
         ]
+
+    def athlete_since(self, athlete_id: int, version: int) -> list[dict]:
+        """The same for one athlete, with the session totals. Empty if nothing changed."""
+        athlete = self._athletes.get(athlete_id)
+        if athlete is None or athlete.version <= version:
+            return []
+        now = datetime.now(timezone.utc)
+        described = describe(athlete, version, self.version, now)
+        return [described | {"session": describe_session(athlete, now)}]
+
+    def session_without_totals(self, athlete_id: int) -> tuple[str, UUID] | None:
+        athlete = self._athletes.get(athlete_id)
+        if athlete is None or athlete.totals is not None:
+            return None
+        return athlete.newest.session
+
+    def add_rebuilt_totals(
+        self, athlete_id: int, session: tuple[str, UUID], totals: Totals | None
+    ) -> None:
+        # An upload during the rebuild has brought newer ones.
+        if self.session_without_totals(athlete_id) == session:
+            self._athletes[athlete_id].totals = totals
+
+
+def describe(athlete: Athlete, version: int, until: int, now: datetime) -> dict:
+    newest = athlete.newest
+    return {
+        "athlete_id": newest.athlete_id,
+        "name": newest.name,
+        "simulated": newest.simulated,
+        "heart_rate": newest.heart_rate,
+        "motion_g": newest.motion_g,
+        "age_s": age_s(newest.taken_at, now),
+        "quality": newest.verdict.quality,
+        "reason": newest.verdict.reason,
+        "alert_age_s": athlete.alert and device_age_s(athlete, athlete.alert.started_at, now),
+        # Only the points this viewer does not have yet.
+        "trace": [
+            [age_s(p.taken_at, now), p.heart_rate, p.good]
+            for p in athlete.trace
+            if version < p.version <= until and p.taken_at >= now - TRACE_LENGTH
+        ],
+    }
+
+
+def describe_session(athlete: Athlete, now: datetime) -> dict:
+    totals = athlete.totals
+    return {
+        "started_s_ago": device_age_s(athlete, totals.started_at, now),
+        "low": totals.low,
+        "high": totals.high,
+        "below_s": round(totals.below_s),
+        "zones_s": [round(seconds) for seconds in totals.zones_s],
+    }
 
 
 class SharedUpdates:
@@ -157,9 +200,9 @@ class SharedUpdates:
         return self._version, self._messages[version]
 
 
-def to_message(message_type: str, athletes: list[dict]) -> str:
+def to_message(message_type: str, athletes: list[dict], **more) -> str:
     return json.dumps(
-        {"type": message_type, "athletes": athletes}, separators=(",", ":"), ensure_ascii=False
+        {"type": message_type, "athletes": athletes, **more}, separators=(",", ":"), ensure_ascii=False
     )
 
 
@@ -168,12 +211,10 @@ def age_s(taken_at: datetime, now: datetime) -> float:
     return max(0.0, round((now - taken_at).total_seconds(), 1))
 
 
-def alert_age_s(athlete: Athlete, now: datetime) -> float | None:
-    if athlete.alert is None:
-        return None
-    # The start is on the device clock. Correct it by as much as that runs ahead.
+def device_age_s(athlete: Athlete, recorded: float, now: datetime) -> float:
+    """The age of a moment on the device clock, corrected by as much as that runs ahead."""
     clock_ahead = athlete.newest.recorded_at - athlete.newest.taken_at
-    return age_s(to_datetime(athlete.alert.started_at) - clock_ahead, now)
+    return age_s(to_datetime(recorded) - clock_ahead, now)
 
 
 # Walks the primary key backwards once per session instead of reading every
@@ -213,6 +254,6 @@ async def load_live_state(pool: asyncpg.Pool) -> LiveState:
         verdicts = advance(State(), [to_sample(row) for row in session_rows]).verdicts
         saved_state = [row.pop("rule_state") for row in session_rows][-1]
         readings = [Reading(**row, verdict=verdicts[row["seq"]]) for row in session_rows]
-        state = state_from_json(saved_state) if saved_state else State()
-        live.add(readings, state.alert.active)
+        state = state_from_json(saved_state) if saved_state else State(totals=None)
+        live.add(readings, state.alert.active, state.totals)
     return live

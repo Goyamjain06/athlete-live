@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>athlete-live</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/athlete.css">
+  <script src="/athlete.js" type="module"></script>
+</head>
+<body>
+  <header>
+    <a class="link" href="/">All athletes</a>
+    <p id="link"><span id="connection" role="status">Connecting</span> <span id="retry"></span></p>
+  </header>
+
+  <main id="athlete">
+    <section id="now">
+      <h1 id="name"></h1>
+      <p id="simulated" hidden>Simulated</p>
+      <p id="alert"></p>
+      <div id="hero">
+        <p id="number"><span id="bpm">--</span> <span id="unit">bpm</span></p>
+        <canvas id="chart" role="img" aria-label="Heart rate over the last 10 minutes" hidden></canvas>
+      </div>
+      <p id="signal"><b id="status"></b> <span id="reason"></span> <span id="age"></span></p>
+      <div id="views" role="group" aria-label="View">
+        <button type="button" id="show-number" aria-pressed="true">Now</button>
+        <button type="button" id="show-chart" aria-pressed="false">10 minutes</button>
+      </div>
+      <p id="chart-note" hidden></p>
+    </section>
+
+    <div id="details">
+      <section>
+        <h2>This session</h2>
+        <p id="started">No readings yet</p>
+        <dl>
+          <div><dt>Low</dt><dd id="low">--</dd></div>
+          <div><dt>High</dt><dd id="high">--</dd></div>
+        </dl>
+      </section>
+      <section>
+        <h2>Time in zones</h2>
+        <ul id="zones"></ul>
+        <p id="zones-note"></p>
+      </section>
+      <section>
+        <h2>Alerts, latest 10</h2>
+        <ul id="past-alerts"></ul>
+      </section>
+    </div>
+  </main>
+
+  <main id="unknown" hidden>
+    <h1>No such athlete</h1>
+    <p>Check the number in the address, or pick someone from the board.</p>
+  </main>
+
+  <footer>Not a medical device. Do not use it for health decisions.</footer>
+
+  <template id="zone">
+    <li>
+      <span class="zone-name"></span>
+      <span class="zone-range"></span>
+      <span class="zone-time"></span>
+      <span class="zone-share"></span>
+      <span class="zone-bar"><span></span></span>
+    </li>
+  </template>
+</body>
+</html>

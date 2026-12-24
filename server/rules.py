@@ -1,4 +1,4 @@
-"""Signal quality and alert rules. Pure functions: no database, network or clock."""
+"""Signal quality, alert and session total rules. Pure functions: no database, network or clock."""
 
 import json
 from dataclasses import asdict, dataclass, field, replace
@@ -15,6 +15,9 @@ ALERT_START_AFTER_S = 30
 ALERT_END_BPM = 170
 ALERT_END_AFTER_S = 15
 GAP_RESET_S = 10
+MAX_HEART_RATE_BPM = 190
+ZONES_FROM_PERCENT = (50, 60, 70, 80, 90)
+MAX_ZONE_STEP_S = 2.5
 
 
 @dataclass(frozen=True)
@@ -59,10 +62,24 @@ class AlertState:
 
 
 @dataclass(frozen=True)
+class Totals:
+    started_at: float | None = None
+    low: int | None = None
+    high: int | None = None
+    below_s: float = 0  # below the first zone
+    zones_s: tuple[float, ...] = (0,) * len(ZONES_FROM_PERCENT)
+    # The sample before this one, if it was good.
+    previous_at: float | None = None
+    previous_bpm: int = 0
+
+
+@dataclass(frozen=True)
 class State:
     last_seq: int = -1
     signal: SignalState = field(default_factory=SignalState)
     alert: AlertState = field(default_factory=AlertState)
+    # None for a state saved before totals existed. Those need a replay.
+    totals: Totals | None = field(default_factory=Totals)
 
 
 @dataclass(frozen=True)
@@ -137,20 +154,48 @@ def follow_alert(state: AlertState, sample: Sample) -> tuple[AlertState, Alert |
     return AlertState(time=sample.time), replace(state.active, ended_at=state.low_since)
 
 
+def add_up(totals: Totals, sample: Sample, good: bool) -> Totals:
+    if totals.started_at is None:
+        totals = replace(totals, started_at=sample.time)
+    if not good:
+        return replace(totals, previous_at=None)
+
+    below_s, zones_s = totals.below_s, totals.zones_s
+    if totals.previous_at is not None and 0 <= sample.time - totals.previous_at <= MAX_ZONE_STEP_S:
+        step = sample.time - totals.previous_at
+        percent = 100 * totals.previous_bpm / MAX_HEART_RATE_BPM
+        zone = sum(percent >= start for start in ZONES_FROM_PERCENT) - 1
+        if zone < 0:
+            below_s += step
+        else:
+            zones_s = (*zones_s[:zone], zones_s[zone] + step, *zones_s[zone + 1 :])
+    return Totals(
+        totals.started_at,
+        sample.heart_rate if totals.low is None else min(totals.low, sample.heart_rate),
+        sample.heart_rate if totals.high is None else max(totals.high, sample.heart_rate),
+        below_s,
+        zones_s,
+        sample.time,
+        sample.heart_rate,
+    )
+
+
 def advance(state: State, samples: list[Sample]) -> Outcome:
     """Applies samples in seq order. One long run gives the same result as many short ones."""
-    signal, alert = state.signal, state.alert
+    signal, alert, totals = state.signal, state.alert, state.totals
     verdicts = {}
     changed = {}
     for sample in samples:
         signal, verdict = judge(signal, sample)
         verdicts[sample.seq] = verdict
-        if verdict.quality == "good":
+        good = verdict.quality == "good"
+        totals = add_up(totals, sample, good)
+        if good:
             alert, change = follow_alert(alert, sample)
             if change:
                 changed[change.start_seq] = change
     last_seq = samples[-1].seq if samples else state.last_seq
-    return Outcome(State(last_seq, signal, alert), verdicts, list(changed.values()))
+    return Outcome(State(last_seq, signal, alert, totals), verdicts, list(changed.values()))
 
 
 def state_to_json(state: State) -> str:
@@ -160,8 +205,12 @@ def state_to_json(state: State) -> str:
 def state_from_json(text: str) -> State:
     saved = json.loads(text)
     active = saved["alert"].pop("active")
+    totals = saved.get("totals")
+    if totals:
+        totals = Totals(**totals | {"zones_s": tuple(totals["zones_s"])})
     return State(
         saved["last_seq"],
         SignalState(**saved["signal"]),
         AlertState(**saved["alert"], active=Alert(**active) if active else None),
+        totals,
     )

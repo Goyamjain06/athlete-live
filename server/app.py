@@ -1,5 +1,7 @@
 import asyncio
 import os
+import re
+from collections.abc import Callable
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -9,13 +11,14 @@ from uuid import UUID
 import asyncpg
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import AwareDatetime, BaseModel, Field
 
-from alerts import apply_rules
+from alerts import apply_rules, rebuild_totals
 from history import load_history
 from live import LiveState, Reading, SharedUpdates, load_live_state, to_message
+from rules import MAX_HEART_RATE_BPM, ZONES_FROM_PERCENT
 
 WEB_DIR = Path(__file__).parents[1] / "web"
 
@@ -24,6 +27,10 @@ PUSH_INTERVAL_S = 1
 # dead connection.
 HEARTBEAT_S = 5
 SEND_TIMEOUT_S = 5
+
+# WebSocket close codes. The page stops at the first and reconnects after the second.
+UNKNOWN_ATHLETE = 4404
+TRY_AGAIN_LATER = 1013
 
 
 # Every limit below matches a Postgres column type or a physical bound. Without
@@ -120,7 +127,7 @@ async def ingest(batch: Batch, request: Request):
             )
             for row in inserted
         ]
-        request.app.state.live.add(readings, outcome.state.alert.active)
+        request.app.state.live.add(readings, outcome.state.alert.active, outcome.state.totals)
     return {"inserted": len(inserted), "duplicates": len(batch.samples) - len(inserted)}
 
 
@@ -133,16 +140,71 @@ async def history(athlete_id: AthleteId, request: Request):
     return found
 
 
+@app.get("/athlete/{athlete_id:path}")
+async def athlete_page(athlete_id: str, request: Request):
+    with unavailable_as_503():
+        name = await athlete_name(request.app.state.pool, athlete_id)
+    if name is None:
+        return FileResponse(WEB_DIR / "not-found.html", status_code=404)
+    # Otherwise a browser may show its copy for an athlete that no longer exists.
+    return FileResponse(WEB_DIR / "athlete.html", headers={"Cache-Control": "no-cache"})
+
+
+async def athlete_name(pool: asyncpg.Pool, athlete_id: str) -> str | None:
+    """Takes any text from a URL. None if it is not a known athlete."""
+    if not re.fullmatch("[0-9]{1,10}", athlete_id) or int(athlete_id) >= 2**31:
+        return None
+    return await pool.fetchval("SELECT name FROM athletes WHERE athlete_id = $1", int(athlete_id))
+
+
 @app.websocket("/ws")
 async def watch(ws: WebSocket):
-    """Viewers share the ticks and the messages, but each has its own loop, so a slow
-    one delays nobody else. It skips to the newest values when it catches up."""
     live: LiveState = ws.app.state.live
-    updates: SharedUpdates = ws.app.state.updates
-    loop = asyncio.get_running_loop()
     await ws.accept()
     version = live.version
-    message = to_message("snapshot", live.changed_since(0, version))
+    snapshot = to_message("snapshot", live.changed_since(0, version))
+    await send_updates(ws, snapshot, version, ws.app.state.updates.since)
+
+
+@app.websocket("/ws/athletes/{athlete_id}")
+async def watch_athlete(ws: WebSocket, athlete_id: str):
+    live: LiveState = ws.app.state.live
+    pool: asyncpg.Pool = ws.app.state.pool
+    # Accepted first, because a browser cannot see why a handshake was refused.
+    await ws.accept()
+    try:
+        with unavailable_as_503():
+            name = await athlete_name(pool, athlete_id)
+            if name is None:
+                await ws.close(UNKNOWN_ATHLETE, "unknown athlete")
+                return
+            if session := live.session_without_totals(int(athlete_id)):
+                state = await rebuild_totals(pool, *session)
+                live.add_rebuilt_totals(int(athlete_id), session, state.totals)
+    except HTTPException as error:
+        await ws.close(TRY_AGAIN_LATER, error.detail)
+        return
+
+    def since(version: int, tick: int) -> tuple[int, str | None]:
+        athletes = live.athlete_since(int(athlete_id), version)
+        return live.version, to_message("changes", athletes) if athletes else None
+
+    snapshot = to_message(
+        "snapshot",
+        live.athlete_since(int(athlete_id), 0),
+        name=name,
+        max_heart_rate=MAX_HEART_RATE_BPM,
+        zones_from_percent=ZONES_FROM_PERCENT,
+    )
+    await send_updates(ws, snapshot, live.version, since)
+
+
+async def send_updates(
+    ws: WebSocket, message: str | None, version: int, since: Callable[[int, int], tuple[int, str | None]]
+):
+    """Viewers share the ticks, but each has its own loop, so a slow one delays nobody
+    else. It skips to the newest values when it catches up."""
+    loop = asyncio.get_running_loop()
     last_sent = loop.time()
     try:
         while True:
@@ -155,7 +217,7 @@ async def watch(ws: WebSocket):
             # repeat almost everything this viewer was just sent.
             next_tick = round(loop.time() / PUSH_INTERVAL_S) + 1
             await asyncio.sleep(next_tick * PUSH_INTERVAL_S - loop.time())
-            version, message = updates.since(version, round(loop.time() / PUSH_INTERVAL_S))
+            version, message = since(version, round(loop.time() / PUSH_INTERVAL_S))
     except (WebSocketDisconnect, TimeoutError):
         # Closed, or too slow. Returning closes the socket and the page reconnects.
         return

@@ -103,6 +103,7 @@ main { display: flex; }
 .name:focus-visible { outline: none; }
 .name:focus-visible::after { outline: 3px solid var(--accent); outline-offset: -3px; }
 
+.link { display: inline-flex; align-items: center; min-height: 44px; color: inherit; }
 .simulated, .unit { color: var(--muted); font-size: 14px; }
 .heart-rate { text-align: right; white-space: nowrap; }
 .bpm { font-size: calc(var(--row-height) * 0.7); font-weight: 700; line-height: 1; }

@@ -10,8 +10,16 @@ Collected while building. The README will use this list.
 - All thresholds are demo values tuned on simulated data. They are not medical
   limits.
 - Samples that arrive out of order make the server replay the whole session. For 8
-  hours of data that takes about 155 ms, and the server handles nothing else
+  hours of data that takes about 185 ms, and the server handles nothing else
   meanwhile. The device client always uploads in order.
+
+## Session totals
+
+- Zones are shares of a demo maximum of 190 bpm, the same for every athlete.
+- Zone time only counts between two good readings at most 2.5 seconds apart, so the
+  zones add up to less than the length of the session.
+- A session saved before totals existed is replayed once, on its next upload or when
+  its page is first opened.
 
 ## Device
 
