@@ -54,6 +54,25 @@ async def test_snapshot_first_then_only_changes_once_per_second(empty_server, cl
         assert time.monotonic() - started >= 0.9
 
 
+async def test_viewers_that_join_at_different_times_get_the_same_updates(empty_server, client):
+    await upload(client, 1, [0], ago(0), heart_rate=100)
+    async with viewer(empty_server) as first, viewer(empty_server) as second:
+        await receive(first)
+        await upload(client, 1, [1], ago(0), heart_rate=101)
+        await receive(second)
+        seen = {first: [], second: []}
+        for seq in range(2, 5):
+            await upload(client, 1, [seq], ago(0), heart_rate=100 + seq)
+            texts = []
+            for ws in seen:
+                texts.append(await asyncio.wait_for(ws.recv(), 8))
+                seen[ws] += [bpm for _, bpm, _ in json.loads(texts[-1])["athletes"][0]["trace"]]
+        assert texts[0] == texts[1]
+    # The second viewer had 100 and maybe 101 in its snapshot.
+    assert seen[first] == [101, 102, 103, 104]
+    assert seen[second][-3:] == [102, 103, 104]
+
+
 async def test_quiet_server_sends_an_empty_heartbeat(empty_server, client):
     await upload(client, 1, [0], ago(0))
     async with viewer(empty_server) as ws:

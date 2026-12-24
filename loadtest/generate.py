@@ -16,7 +16,7 @@ import time
 from collections import Counter
 from datetime import datetime, timezone
 
-from websockets.asyncio.client import connect
+from websockets.asyncio.client import ClientConnection, connect
 
 # The same numbers as in device/upload.cpp and device/upload.h.
 POLL_S = 0.2
@@ -148,15 +148,33 @@ async def simulate_device(plan, athlete, host, port, result):
     connection.close()
 
 
+def counting_connection(plan, result):
+    class Counting(ClientConnection):
+        def data_received(self, data):
+            # Before decompression, so this is what crosses the network.
+            if plan.measured(time.monotonic()):
+                result["viewer_bytes"] += len(data)
+            super().data_received(data)
+
+    return Counting
+
+
 async def simulate_viewer(plan, host, port, result):
     end = plan.measure_to
     while time.monotonic() < end:
         try:
-            async with connect(f"ws://{host}:{port}/ws", max_size=None) as ws:
+            async with connect(
+                f"ws://{host}:{port}/ws",
+                max_size=None,
+                create_connection=counting_connection(plan, result),
+            ) as ws:
                 while (left := end - time.monotonic()) > 0:
                     text = await asyncio.wait_for(ws.recv(), left)
                     received = time.monotonic()
                     message = json.loads(text)
+                    if plan.measured(received):
+                        result["viewer_messages"] += 1
+                        result["viewer_text_bytes"] += len(text)
                     if message["type"] == "snapshot":
                         continue
                     for athlete in message["athletes"]:
@@ -213,6 +231,7 @@ async def run_role(role, share, args, start):
         "latency": [], "send_delay": [], "batch_sizes": Counter(), "errors": Counter(),
         "acknowledged": 0, "acknowledged_in_window": 0, "rejected": 0,
         "delay_ms": Counter(), "disconnects": Counter(),
+        "viewer_bytes": 0, "viewer_text_bytes": 0, "viewer_messages": 0,
     }
     if role == "devices":
         jobs = [simulate_device(plan, a, args.host, args.port, result) for a in share]
@@ -308,6 +327,14 @@ def main():
         "upload_to_viewer": histogram_percentiles(
             sum((r["delay_ms"] for r in viewers), Counter())
         ),
+        "per_viewer_per_second": {
+            name: round(sum(r[key] for r in viewers) / args.viewers / args.measure, 2)
+            for name, key in [
+                ("bytes_on_the_wire", "viewer_bytes"),
+                ("bytes_before_compression", "viewer_text_bytes"),
+                ("messages", "viewer_messages"),
+            ]
+        } if args.viewers else None,
         "viewer_disconnects": dict(sum((r["disconnects"] for r in viewers), Counter())),
         "generator": {
             "send_delay": percentiles([v for r in devices for v in r["send_delay"]]),

@@ -5,6 +5,11 @@ services:
     ports: !override ["127.0.0.1:5433:5432"]
   server:
     ports: !override ["127.0.0.1:8001:8000"]
+    build:
+      # Lets a comparison build an older commit.
+      context: ${LOAD_SOURCE:-.}
+    environment:
+      UVICORN_WS_PER_MESSAGE_DEFLATE: ${LOAD_COMPRESSION:-true}
   loadgen:
     # Already has Python and websockets, which is all the generator needs.
     image: athlete-load-server

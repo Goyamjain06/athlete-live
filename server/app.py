@@ -15,7 +15,7 @@ from pydantic import AwareDatetime, BaseModel, Field
 
 from alerts import apply_rules
 from history import load_history
-from live import LiveState, Reading, load_live_state
+from live import LiveState, Reading, SharedUpdates, load_live_state, to_message
 
 WEB_DIR = Path(__file__).parents[1] / "web"
 
@@ -79,6 +79,7 @@ async def lifespan(app: FastAPI):
         app.state.pool = pool
         # Before the first request is accepted, so no upload can slip in between.
         app.state.live = await load_live_state(pool)
+        app.state.updates = SharedUpdates(app.state.live)
         yield
 
 
@@ -134,26 +135,27 @@ async def history(athlete_id: AthleteId, request: Request):
 
 @app.websocket("/ws")
 async def watch(ws: WebSocket):
-    """Each viewer has its own loop and only reads shared state, so a slow one
-    delays nobody else. It skips to the newest values when it catches up."""
+    """Viewers share the ticks and the messages, but each has its own loop, so a slow
+    one delays nobody else. It skips to the newest values when it catches up."""
     live: LiveState = ws.app.state.live
+    updates: SharedUpdates = ws.app.state.updates
     loop = asyncio.get_running_loop()
     await ws.accept()
-    message_type = "snapshot"
-    sent_version = 0
+    version = live.version
+    message = to_message("snapshot", live.changed_since(0, version))
     last_sent = loop.time()
     try:
         while True:
-            version = live.version
-            athletes = live.changed_since(sent_version)
-            quiet = loop.time() - last_sent >= HEARTBEAT_S
-            if message_type == "snapshot" or athletes or quiet:
-                message = {"type": message_type, "athletes": athletes}
-                await asyncio.wait_for(ws.send_json(message), SEND_TIMEOUT_S)
-                message_type = "changes"
-                sent_version = version
+            if message is None and loop.time() - last_sent >= HEARTBEAT_S:
+                message = to_message("changes", [])
+            if message is not None:
+                await asyncio.wait_for(ws.send_text(message), SEND_TIMEOUT_S)
                 last_sent = loop.time()
-            await asyncio.sleep(PUSH_INTERVAL_S)
+            # Rounding skips a tick that is less than half an interval away. It would
+            # repeat almost everything this viewer was just sent.
+            next_tick = round(loop.time() / PUSH_INTERVAL_S) + 1
+            await asyncio.sleep(next_tick * PUSH_INTERVAL_S - loop.time())
+            version, message = updates.since(version, round(loop.time() / PUSH_INTERVAL_S))
     except (WebSocketDisconnect, TimeoutError):
         # Closed, or too slow. Returning closes the socket and the page reconnects.
         return

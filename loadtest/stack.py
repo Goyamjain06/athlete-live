@@ -4,6 +4,8 @@ import json
 import os
 import platform
 import subprocess
+import time
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -35,6 +37,16 @@ def query(sql: str) -> list[list[str]]:
 def fresh_stack() -> None:
     remove_stack()
     compose("up", "-d", "--build", "--wait", "db", "server")
+    # Without this a server that crashes at startup would still be "measured".
+    give_up_at = time.monotonic() + 15
+    while True:
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:8001/", timeout=2):
+                return
+        except OSError:
+            if time.monotonic() > give_up_at:
+                raise RuntimeError("server did not start:\n" + compose("logs", "--tail", "20", "server"))
+            time.sleep(0.2)
 
 
 def remove_stack() -> None:

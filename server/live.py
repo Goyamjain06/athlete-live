@@ -1,3 +1,4 @@
+import json
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from itertools import groupby
@@ -105,7 +106,8 @@ class LiveState:
             return None
         return *athlete.newest.session, athlete.alert.start_seq
 
-    def changed_since(self, version: int) -> list[dict]:
+    def changed_since(self, version: int, until: int) -> list[dict]:
+        """What a viewer that has seen `version` needs to reach `until`."""
         now = datetime.now(timezone.utc)
         return [
             {
@@ -122,12 +124,43 @@ class LiveState:
                 "trace": [
                     [age_s(p.taken_at, now), p.heart_rate, p.good]
                     for p in a.trace
-                    if p.version > version and p.taken_at >= now - TRACE_LENGTH
+                    if version < p.version <= until and p.taken_at >= now - TRACE_LENGTH
                 ],
             }
             for a in self._athletes.values()
             if a.version > version
         ]
+
+
+class SharedUpdates:
+    """Builds each update once per tick, for all viewers that have seen the same data.
+
+    Everybody leaves a tick at the same version, so a viewer that joined late or fell
+    behind needs one update of its own and shares again from the next tick.
+    """
+
+    def __init__(self, live: LiveState):
+        self._live = live
+        self._tick: int | None = None
+        self._version = 0
+        self._messages: dict[int, str | None] = {}
+
+    def since(self, version: int, tick: int) -> tuple[int, str | None]:
+        """The version this tick ends at and the message to get there, if any."""
+        if tick != self._tick:
+            self._tick = tick
+            self._version = self._live.version
+            self._messages = {}
+        if version not in self._messages:
+            athletes = self._live.changed_since(version, self._version)
+            self._messages[version] = to_message("changes", athletes) if athletes else None
+        return self._version, self._messages[version]
+
+
+def to_message(message_type: str, athletes: list[dict]) -> str:
+    return json.dumps(
+        {"type": message_type, "athletes": athletes}, separators=(",", ":"), ensure_ascii=False
+    )
 
 
 def age_s(taken_at: datetime, now: datetime) -> float:
