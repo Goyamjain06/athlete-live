@@ -1,0 +1,14 @@
+# Used on top of the main file, always with -p athlete-load. That gives it its own
+# containers, network, volumes and ports, so the demo data is never touched.
+services:
+  db:
+    ports: !override ["127.0.0.1:5433:5432"]
+  server:
+    ports: !override ["127.0.0.1:8001:8000"]
+  loadgen:
+    # Already has Python and websockets, which is all the generator needs.
+    image: athlete-load-server
+    profiles: [load]
+    working_dir: /loadtest
+    volumes:
+      - ./loadtest:/loadtest:ro
