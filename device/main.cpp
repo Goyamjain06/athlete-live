@@ -34,6 +34,7 @@ int positive_env(const char* name, const std::string& fallback) {
 
 void sample_loop(Queue& queue, milliseconds interval, StopSignal& stop) {
     Simulator sensor;
+    int lost = 0;
     // Absolute deadlines: sleeping a fixed time after each write would drift.
     auto next = std::chrono::steady_clock::now();
     while (!stop.wait_until(next)) {
@@ -44,8 +45,25 @@ void sample_loop(Queue& queue, milliseconds interval, StopSignal& stop) {
                            .count();
         sample.heart_rate = usable(raw.heart_rate, kMaxHeartRate);
         sample.motion = usable(raw.motion_g, kMaxMotionG);
-        queue.push(sample);
         next += interval;
+        try {
+            queue.push(sample);
+        } catch (const std::runtime_error& error) {
+            // Exiting would not help, a restart meets the same full disk. Staying
+            // alive means sampling resumes as soon as writes work again.
+            if (lost == 0) {
+                std::cerr << "cannot save samples: " << error.what() << std::endl;
+            }
+            ++lost;
+            continue;
+        }
+        if (lost > 0) {
+            std::cerr << "saving samples again, " << lost << " lost" << std::endl;
+            lost = 0;
+        }
+    }
+    if (lost > 0) {
+        std::cerr << "stopping while samples cannot be saved, " << lost << " lost" << std::endl;
     }
 }
 
@@ -72,8 +90,6 @@ void run() {
     pthread_sigmask(SIG_BLOCK, &shutdown_signals, nullptr);
 
     StopSignal stop;
-    // An exception inside a thread ends the process. That is intended: if the
-    // queue cannot be written, a visible crash beats losing samples silently.
     std::thread sampler([&] { sample_loop(queue, interval, stop); });
     std::thread uploader([&] { upload_loop(queue, config, stop); });
     std::cerr << "device " << config.device_id << " session " << queue.session_id()

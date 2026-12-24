@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import signal
 import sqlite3
 import subprocess
@@ -67,6 +68,7 @@ class FakeServer:
 class Device:
     def __init__(self, directory, server, **env):
         self.queue_path = directory / "queue.db"
+        self.log_path = directory / "device.log"
         self.env = {
             **os.environ,
             "SERVER_URL": f"http://127.0.0.1:{server.port}/ingest",
@@ -78,7 +80,11 @@ class Device:
         self.process = None
 
     def start(self):
-        self.process = subprocess.Popen([DEVICE], env=self.env)
+        with self.log_path.open("a") as log:
+            self.process = subprocess.Popen([DEVICE], env=self.env, stderr=log)
+
+    def log(self):
+        return self.log_path.read_text()
 
     def terminate(self):
         self.process.send_signal(signal.SIGTERM)
@@ -87,9 +93,20 @@ class Device:
     def query(self, sql):
         db = sqlite3.connect(self.queue_path, timeout=5)
         try:
-            return db.execute(sql).fetchall()
+            with db:
+                return db.execute(sql).fetchall()
         finally:
             db.close()
+
+    def break_queue(self, operation):
+        """Makes this SQL operation on the samples table fail, as a full disk would."""
+        self.query(
+            f"CREATE TRIGGER broken BEFORE {operation} ON samples "
+            "BEGIN SELECT RAISE(ABORT, 'simulated failure'); END"
+        )
+
+    def repair_queue(self):
+        self.query("DROP TRIGGER broken")
 
     def next_seq(self):
         return self.query("SELECT next_seq FROM state")[0][0]
@@ -120,6 +137,8 @@ def make_device(tmp_path, server):
         if device.process and device.process.poll() is None:
             device.process.kill()
             device.process.wait()
+        if device.log_path.exists():
+            print(device.log())  # pytest shows this when a test fails
 
 
 def wait_until(condition, timeout=15):
@@ -219,3 +238,73 @@ def test_sigterm_interrupts_a_long_backoff(server, make_device):
     device.terminate()
     assert time.monotonic() - started < 2
     assert_nothing_missing(device, server)
+
+
+def test_failed_push_loses_and_counts_samples_then_recovers(server, make_device):
+    device = make_device(SAMPLE_INTERVAL_MS="20")
+    device.start()
+    wait_until(lambda: len(server.stored) > 10)
+    device.break_queue("INSERT")
+    time.sleep(1)
+    assert device.process.poll() is None
+    device.repair_queue()
+    wait_until(lambda: "saving samples again" in device.log())
+    stored = len(server.stored)
+    wait_until(lambda: len(server.stored) > stored + 10)
+    device.terminate()
+
+    assert device.log().count("cannot save samples") == 1
+    assert device.log().count("saving samples again") == 1
+    lost = int(re.search(r"saving samples again, (\d+) lost", device.log())[1])
+    times = [
+        datetime.fromisoformat(server.stored[seq]["recorded_at"]) for seq in sorted(server.stored)
+    ]
+    outage = max((b - a).total_seconds() for a, b in zip(times, times[1:]))
+    assert abs(lost - (outage / 0.02 - 1)) <= 3
+    assert_nothing_missing(device, server)
+
+
+def test_lost_samples_are_reported_on_shutdown(server, make_device):
+    device = make_device()
+    device.start()
+    wait_until(lambda: len(server.stored) > 5)
+    device.break_queue("INSERT")
+    wait_until(lambda: "cannot save samples" in device.log())
+    device.terminate()
+    assert re.search(r"stopping while samples cannot be saved, \d+ lost", device.log())
+
+
+@pytest.mark.parametrize("answer", [200, 422])
+def test_failed_cleanup_after_upload_backs_off_then_recovers(server, make_device, answer):
+    device = make_device(BACKOFF_BASE_MS="200")
+    device.start()
+    wait_until(lambda: len(server.stored) > 5)
+    server.script = [answer] * 1000
+    device.break_queue("DELETE")
+    wait_until(lambda: "queue error" in device.log())
+    requests_before = len(server.requests)
+    time.sleep(1.5)
+    # Waits of at least 100, 200, 400 and 800 ms leave room for 3 resends.
+    assert 1 <= len(server.requests) - requests_before <= 3
+    assert device.process.poll() is None
+
+    device.repair_queue()
+    wait_until(lambda: "queue works again" in device.log())
+    wait_until(lambda: len(device.seqs_in("samples")) < 5)
+    device.terminate()
+
+    assert device.log().count("queue error") == 1
+    assert bool(device.seqs_in("rejected")) == (answer == 422)
+    assert_nothing_missing(device, server)
+
+
+def test_startup_errors_exit_with_a_message(server, make_device, tmp_path):
+    corrupt = tmp_path / "corrupt.db"
+    corrupt.write_text("not a database " * 100)
+    for path in (tmp_path / "missing" / "queue.db", corrupt):
+        device = make_device(QUEUE_PATH=str(path))
+        device.start()
+        assert device.process.wait(timeout=5) == 1
+    assert "unable to open database file" in device.log()
+    assert "file is not a database" in device.log()
+    assert device.log().count("fatal: ") == 2

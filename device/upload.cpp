@@ -119,34 +119,48 @@ void upload_loop(Queue& queue, const UploadConfig& config, StopSignal& stop) {
     HttpClient http(config.url);
     std::mt19937 random{std::random_device{}()};
     int failures = 0;
+    int queue_errors = 0;
     milliseconds wait{0};
 
     while (!stop.wait_for(wait)) {
-        const std::vector<Sample> batch = queue.peek(kMaxBatch);
-        if (batch.empty()) {
-            wait = kIdleWait;
-            continue;
-        }
+        try {
+            const std::vector<Sample> batch = queue.peek(kMaxBatch);
+            if (batch.empty()) {
+                wait = kIdleWait;
+                continue;
+            }
 
-        const long status = http.post(to_json(config, queue.session_id(), batch));
-        wait = milliseconds(0);
-        switch (classify(status)) {
-            case Outcome::Delivered:
-                queue.remove(batch);
-                failures = 0;
-                break;
-            case Outcome::Rejected:
-                std::cerr << "rejected seq " << batch.front().seq << "-" << batch.back().seq
-                          << ", status " << status << ": " << http.response() << std::endl;
-                queue.reject(batch, static_cast<int>(status));
-                failures = 0;
-                break;
-            case Outcome::Retry:
+            const long status = http.post(to_json(config, queue.session_id(), batch));
+            const Outcome outcome = classify(status);
+            if (outcome == Outcome::Retry) {
                 wait = backoff(config.backoff_base, failures++, random);
                 std::cerr << "upload failed, status " << status << ": " << http.response()
                           << "; " << queue.size() << " queued, retry in " << wait.count()
                           << " ms" << std::endl;
-                break;
+                continue;
+            }
+            if (outcome == Outcome::Delivered) {
+                queue.remove(batch);
+            } else {
+                queue.reject(batch, static_cast<int>(status));
+                std::cerr << "rejected seq " << batch.front().seq << "-" << batch.back().seq
+                          << ", status " << status << ": " << http.response() << std::endl;
+            }
+        } catch (const std::runtime_error& error) {
+            // The batch is still queued and will be sent again. That is safe, the
+            // server ignores duplicates, but without a pause it would never stop.
+            wait = backoff(config.backoff_base, failures++, random);
+            if (queue_errors++ == 0) {
+                std::cerr << "queue error, will retry: " << error.what() << std::endl;
+            }
+            continue;
+        }
+
+        wait = milliseconds(0);
+        failures = 0;
+        if (queue_errors > 0) {
+            std::cerr << "queue works again after " << queue_errors << " errors" << std::endl;
+            queue_errors = 0;
         }
     }
 }
