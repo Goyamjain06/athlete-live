@@ -10,8 +10,10 @@ import httpx
 import pytest
 
 ROOT = Path(__file__).parents[2]
-ADMIN_URL = "postgresql://athlete:local-dev-only@127.0.0.1:5432/athlete_live"
-TEST_URL = "postgresql://athlete:local-dev-only@127.0.0.1:5432/athlete_live_test"
+# The same variable as in docker-compose.yml.
+DB_PORT = os.environ.get("DB_PORT", "5432")
+ADMIN_URL = f"postgresql://athlete:local-dev-only@127.0.0.1:{DB_PORT}/athlete_live"
+TEST_URL = f"{ADMIN_URL}_test"
 
 
 class ServerProcess:

@@ -131,11 +131,26 @@ function renderMarker(heartRate) {
   const marker = byId("marker");
   marker.hidden = heartRate === null;
   if (marker.hidden) return;
-  const start = zones[1].from;
-  const share = (heartRate - start) / (maximum - start);
-  marker.style.left = `${100 * Math.min(1, Math.max(0, share))}%`;
-  marker.classList.toggle("below", share < 0);
-  marker.classList.toggle("above", share > 1);
+  const below = heartRate < zones[1].from;
+  const above = heartRate > maximum;
+  marker.classList.toggle("below", below);
+  marker.classList.toggle("above", above);
+
+  const segments = zones.slice(1);
+  let index = segments.findLastIndex((zone) => heartRate >= zone.from);
+  let share = 1;
+  if (below) {
+    index = 0;
+    share = 0;
+  } else if (!above) {
+    const { from } = segments[index];
+    const next = segments[index + 1]?.from ?? maximum + 1;
+    // The middle of this bpm's own slice, so the first and the last bpm of a zone
+    // are both inside its segment.
+    share = (heartRate - from + 0.5) / (next - from);
+  }
+  marker.style.setProperty("--segments", index + share);
+  marker.style.setProperty("--gaps", index);
 }
 
 function renderSession({ session }, current, now) {

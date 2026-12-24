@@ -135,22 +135,43 @@ async def test_page_without_readings_never_scrolls_sideways(page, empty_server, 
     assert await page.evaluate(OVERFLOW) == 0
 
 
-async def test_marker_follows_the_zones_and_stops_at_the_ends(page, empty_server, client):  # noqa: F811
-    marker = page.locator("#marker")
-    cases = [
-        (1, 60, "Below zone 1", "0%", "below"),
-        (2, 95, "Zone 1", "0%", ""),
-        (3, 133, "Zone 3", "40%", ""),
-        (4, 190, "Zone 5", "100%", ""),
-        (5, 205, "Zone 5", "100%", "above"),
-    ]
-    for athlete_id, heart_rate, zone, left, outside in cases:
+# Where the tip of the marker is, as (segment, share of that segment).
+MARKER = """() => {
+  const box = (element) => element.getBoundingClientRect();
+  const marker = box(document.querySelector("#marker"));
+  const tip = marker.left + marker.width / 2;
+  const segments = [...document.querySelectorAll("#segments li")].map(box);
+  const index = segments.findIndex((s) => tip >= s.left - 0.1 && tip <= s.right + 0.1);
+  return [index + 1, index < 0 ? null : (tip - segments[index].left) / segments[index].width];
+}"""
+
+
+async def test_marker_is_inside_the_right_segment_at_every_boundary(
+    page, empty_server, client  # noqa: F811
+):
+    first_and_last = [(95, 113), (114, 132), (133, 151), (152, 170), (171, 190)]
+    for zone, bounds in enumerate(first_and_last, start=1):
+        for side, heart_rate in enumerate(bounds):
+            athlete_id = 2 * zone - 1 + side
+            batch = recording(athlete_id, ago(1), [heart_rate, heart_rate])
+            await client.post("/ingest", json=batch)
+            await page.goto(f"{empty_server.url}/athlete/{athlete_id}")
+            await expect(page.locator("#zone-now")).to_have_text(f"Zone {zone}")
+            segment, share = await page.evaluate(MARKER)
+            assert segment == zone, heart_rate
+            assert 0.96 < share < 1 if side else 0 < share < 0.04, heart_rate
+            assert await page.locator("#marker").evaluate("(m) => m.className") == ""
+    assert await page.locator("#segments li").all_text_contents() == ["95", "114", "133", "152", "171"]
+
+
+async def test_marker_stops_at_the_ends_and_points_outwards(page, empty_server, client):  # noqa: F811
+    cases = [(1, 94, "Below zone 1", [1, 0], "below"), (2, 191, "Zone 5", [5, 1], "above")]
+    for athlete_id, heart_rate, zone, place, outside in cases:
         await client.post("/ingest", json=recording(athlete_id, ago(1), [heart_rate, heart_rate]))
         await page.goto(f"{empty_server.url}/athlete/{athlete_id}")
         await expect(page.locator("#zone-now")).to_have_text(zone)
-        await expect(marker).to_be_visible()
-        assert await marker.evaluate("(m) => [m.style.left, m.className]") == [left, outside]
-    assert await page.locator("#segments li").all_text_contents() == ["95", "114", "133", "152", "171"]
+        assert await page.evaluate(MARKER) == pytest.approx(place, abs=0.01)
+        await expect(page.locator("#marker")).to_have_attribute("class", outside)
 
 
 @pytest.mark.parametrize(

@@ -1,0 +1,615 @@
+{
+  "environment": {
+    "date": "2026-12-24T06:46:37+00:00",
+    "commit": "dd55e66",
+    "uncommitted_files": [
+      "?? loadtest/results/final-load-2026-12-24T064620Z.json",
+      "?? loadtest/results/network-drop-2026-12-24T062657Z.json"
+    ],
+    "machine": "Apple M4",
+    "machine_cpus": 10,
+    "machine_memory_gb": 16.0,
+    "os": "macOS 15.5",
+    "power": "Now drawing from 'Battery Power'",
+    "docker_version": "29.6.1",
+    "docker_cpus": 10,
+    "docker_memory_gb": 7.8,
+    "container_limits": "none, all containers share the Docker limits above",
+    "client_and_server_share_one_laptop": true,
+    "other_containers_running": []
+  },
+  "pass_limits": {
+    "upload_p95_ms": 1000,
+    "viewer_p95_ms": 2000,
+    "errors": 0,
+    "missing_rows": 0
+  },
+  "variants": [
+    "before-totals=66d012a:on",
+    "final=dd55e66:on"
+  ],
+  "runs": [
+    {
+      "variant": "before-totals",
+      "round": 1,
+      "report": {
+        "athletes": 1000,
+        "viewers": 20,
+        "warmup_s": 30,
+        "measure_s": 90,
+        "upload_latency": {
+          "count": 90000,
+          "p50_ms": 1.9,
+          "p95_ms": 10.2,
+          "p99_ms": 30.3,
+          "max_ms": 104.0
+        },
+        "samples_per_second": 1000.0,
+        "errors": {},
+        "samples_created": 120000,
+        "samples_acknowledged": 120000,
+        "samples_rejected": 0,
+        "batch_sizes": {
+          "1": 120000
+        },
+        "finished_after_last_sample_s": 0.2,
+        "upload_to_viewer": {
+          "count": 1779620,
+          "p50_ms": 513,
+          "p95_ms": 984,
+          "p99_ms": 1021,
+          "max_ms": 1087
+        },
+        "per_viewer_per_second": {
+          "bytes_on_the_wire": 12531.52,
+          "bytes_before_compression": 195365.03,
+          "messages": 1.0
+        },
+        "viewer_disconnects": {},
+        "generator": {
+          "send_delay": {
+            "count": 90000,
+            "p50_ms": 0.6,
+            "p95_ms": 1.4,
+            "p99_ms": 1.9,
+            "max_ms": 10.5
+          },
+          "event_loop_lag": {
+            "count": 5318,
+            "p50_ms": 0.5,
+            "p95_ms": 1.4,
+            "p99_ms": 4.5,
+            "max_ms": 44.8
+          },
+          "cpu_percent_of_one_core_per_process": [
+            {
+              "viewers": 3.8
+            },
+            {
+              "devices": 4.2
+            },
+            {
+              "devices": 4.3
+            }
+          ]
+        },
+        "containers": {
+          "server": {
+            "cpu_percent_mean": 50.2,
+            "cpu_percent_max": 64.31,
+            "memory_mb_mean": 78.0,
+            "memory_mb_max": 81.8,
+            "readings": 180
+          },
+          "db": {
+            "cpu_percent_mean": 22.5,
+            "cpu_percent_max": 32.78,
+            "memory_mb_mean": 70.8,
+            "memory_mb_max": 78.5,
+            "readings": 180
+          },
+          "loadgen": {
+            "cpu_percent_mean": 12.4,
+            "cpu_percent_max": 16.67,
+            "memory_mb_mean": 92.8,
+            "memory_mb_max": 100.1,
+            "readings": 180
+          },
+          "other_containers_cpu_percent_mean": 0
+        },
+        "rows_expected": 120000,
+        "rows_stored": 120000,
+        "rows_missing": 0,
+        "alerts_stored": 102,
+        "server_tracebacks": 0,
+        "failed_checks": [],
+        "passed": true
+      }
+    },
+    {
+      "variant": "final",
+      "round": 1,
+      "report": {
+        "athletes": 1000,
+        "viewers": 20,
+        "warmup_s": 30,
+        "measure_s": 90,
+        "upload_latency": {
+          "count": 90000,
+          "p50_ms": 2.0,
+          "p95_ms": 15.5,
+          "p99_ms": 36.6,
+          "max_ms": 152.4
+        },
+        "samples_per_second": 1000.0,
+        "errors": {},
+        "samples_created": 120000,
+        "samples_acknowledged": 120000,
+        "samples_rejected": 0,
+        "batch_sizes": {
+          "1": 120000
+        },
+        "finished_after_last_sample_s": 0.2,
+        "upload_to_viewer": {
+          "count": 1779220,
+          "p50_ms": 515,
+          "p95_ms": 983,
+          "p99_ms": 1026,
+          "max_ms": 1090
+        },
+        "per_viewer_per_second": {
+          "bytes_on_the_wire": 12612.1,
+          "bytes_before_compression": 195376.3,
+          "messages": 1.0
+        },
+        "viewer_disconnects": {},
+        "generator": {
+          "send_delay": {
+            "count": 90000,
+            "p50_ms": 0.6,
+            "p95_ms": 1.4,
+            "p99_ms": 1.9,
+            "max_ms": 15.0
+          },
+          "event_loop_lag": {
+            "count": 5319,
+            "p50_ms": 0.5,
+            "p95_ms": 1.4,
+            "p99_ms": 5.5,
+            "max_ms": 35.6
+          },
+          "cpu_percent_of_one_core_per_process": [
+            {
+              "viewers": 3.9
+            },
+            {
+              "devices": 4.3
+            },
+            {
+              "devices": 4.4
+            }
+          ]
+        },
+        "containers": {
+          "server": {
+            "cpu_percent_mean": 51.9,
+            "cpu_percent_max": 71.5,
+            "memory_mb_mean": 79.7,
+            "memory_mb_max": 83.8,
+            "readings": 180
+          },
+          "db": {
+            "cpu_percent_mean": 24.0,
+            "cpu_percent_max": 39.99,
+            "memory_mb_mean": 71.8,
+            "memory_mb_max": 80.7,
+            "readings": 180
+          },
+          "loadgen": {
+            "cpu_percent_mean": 12.9,
+            "cpu_percent_max": 26.8,
+            "memory_mb_mean": 96.4,
+            "memory_mb_max": 104.4,
+            "readings": 180
+          },
+          "other_containers_cpu_percent_mean": 0
+        },
+        "rows_expected": 120000,
+        "rows_stored": 120000,
+        "rows_missing": 0,
+        "alerts_stored": 102,
+        "server_tracebacks": 0,
+        "failed_checks": [],
+        "passed": true
+      }
+    },
+    {
+      "variant": "before-totals",
+      "round": 2,
+      "report": {
+        "athletes": 1000,
+        "viewers": 20,
+        "warmup_s": 30,
+        "measure_s": 90,
+        "upload_latency": {
+          "count": 90000,
+          "p50_ms": 2.0,
+          "p95_ms": 17.0,
+          "p99_ms": 53.1,
+          "max_ms": 227.6
+        },
+        "samples_per_second": 999.9,
+        "errors": {},
+        "samples_created": 120000,
+        "samples_acknowledged": 120000,
+        "samples_rejected": 0,
+        "batch_sizes": {
+          "1": 120000
+        },
+        "finished_after_last_sample_s": 0.2,
+        "upload_to_viewer": {
+          "count": 1796980,
+          "p50_ms": 521,
+          "p95_ms": 983,
+          "p99_ms": 1024,
+          "max_ms": 1068
+        },
+        "per_viewer_per_second": {
+          "bytes_on_the_wire": 12557.86,
+          "bytes_before_compression": 195158.78,
+          "messages": 1.0
+        },
+        "viewer_disconnects": {},
+        "generator": {
+          "send_delay": {
+            "count": 90000,
+            "p50_ms": 0.6,
+            "p95_ms": 1.4,
+            "p99_ms": 2.0,
+            "max_ms": 20.9
+          },
+          "event_loop_lag": {
+            "count": 5321,
+            "p50_ms": 0.5,
+            "p95_ms": 1.4,
+            "p99_ms": 5.1,
+            "max_ms": 48.3
+          },
+          "cpu_percent_of_one_core_per_process": [
+            {
+              "viewers": 3.9
+            },
+            {
+              "devices": 4.5
+            },
+            {
+              "devices": 4.4
+            }
+          ]
+        },
+        "containers": {
+          "server": {
+            "cpu_percent_mean": 51.6,
+            "cpu_percent_max": 93.16,
+            "memory_mb_mean": 78.9,
+            "memory_mb_max": 83.2,
+            "readings": 180
+          },
+          "db": {
+            "cpu_percent_mean": 23.2,
+            "cpu_percent_max": 48.7,
+            "memory_mb_mean": 70.8,
+            "memory_mb_max": 78.9,
+            "readings": 180
+          },
+          "loadgen": {
+            "cpu_percent_mean": 12.7,
+            "cpu_percent_max": 25.57,
+            "memory_mb_mean": 92.4,
+            "memory_mb_max": 100.2,
+            "readings": 180
+          },
+          "other_containers_cpu_percent_mean": 0
+        },
+        "rows_expected": 120000,
+        "rows_stored": 120000,
+        "rows_missing": 0,
+        "alerts_stored": 102,
+        "server_tracebacks": 0,
+        "failed_checks": [],
+        "passed": true
+      }
+    },
+    {
+      "variant": "final",
+      "round": 2,
+      "report": {
+        "athletes": 1000,
+        "viewers": 20,
+        "warmup_s": 30,
+        "measure_s": 90,
+        "upload_latency": {
+          "count": 90000,
+          "p50_ms": 2.1,
+          "p95_ms": 21.6,
+          "p99_ms": 73.0,
+          "max_ms": 364.3
+        },
+        "samples_per_second": 1000.0,
+        "errors": {},
+        "samples_created": 120000,
+        "samples_acknowledged": 120000,
+        "samples_rejected": 0,
+        "batch_sizes": {
+          "1": 120000
+        },
+        "finished_after_last_sample_s": 0.2,
+        "upload_to_viewer": {
+          "count": 1789700,
+          "p50_ms": 553,
+          "p95_ms": 980,
+          "p99_ms": 1025,
+          "max_ms": 1140
+        },
+        "per_viewer_per_second": {
+          "bytes_on_the_wire": 12595.12,
+          "bytes_before_compression": 195316.73,
+          "messages": 1.0
+        },
+        "viewer_disconnects": {},
+        "generator": {
+          "send_delay": {
+            "count": 90000,
+            "p50_ms": 0.6,
+            "p95_ms": 1.4,
+            "p99_ms": 2.0,
+            "max_ms": 36.5
+          },
+          "event_loop_lag": {
+            "count": 5312,
+            "p50_ms": 0.5,
+            "p95_ms": 1.4,
+            "p99_ms": 8.8,
+            "max_ms": 56.5
+          },
+          "cpu_percent_of_one_core_per_process": [
+            {
+              "viewers": 3.9
+            },
+            {
+              "devices": 4.4
+            },
+            {
+              "devices": 4.4
+            }
+          ]
+        },
+        "containers": {
+          "server": {
+            "cpu_percent_mean": 54.5,
+            "cpu_percent_max": 97.36,
+            "memory_mb_mean": 79.3,
+            "memory_mb_max": 83.2,
+            "readings": 180
+          },
+          "db": {
+            "cpu_percent_mean": 23.9,
+            "cpu_percent_max": 50.37,
+            "memory_mb_mean": 71.7,
+            "memory_mb_max": 80.0,
+            "readings": 180
+          },
+          "loadgen": {
+            "cpu_percent_mean": 13.0,
+            "cpu_percent_max": 26.81,
+            "memory_mb_mean": 92.3,
+            "memory_mb_max": 100.3,
+            "readings": 180
+          },
+          "other_containers_cpu_percent_mean": 0
+        },
+        "rows_expected": 120000,
+        "rows_stored": 120000,
+        "rows_missing": 0,
+        "alerts_stored": 102,
+        "server_tracebacks": 0,
+        "failed_checks": [],
+        "passed": true
+      }
+    },
+    {
+      "variant": "before-totals",
+      "round": 3,
+      "report": {
+        "athletes": 1000,
+        "viewers": 20,
+        "warmup_s": 30,
+        "measure_s": 90,
+        "upload_latency": {
+          "count": 90000,
+          "p50_ms": 1.9,
+          "p95_ms": 13.8,
+          "p99_ms": 34.9,
+          "max_ms": 160.0
+        },
+        "samples_per_second": 1000.0,
+        "errors": {},
+        "samples_created": 120000,
+        "samples_acknowledged": 120000,
+        "samples_rejected": 0,
+        "batch_sizes": {
+          "1": 120000
+        },
+        "finished_after_last_sample_s": 0.2,
+        "upload_to_viewer": {
+          "count": 1783540,
+          "p50_ms": 530,
+          "p95_ms": 966,
+          "p99_ms": 1023,
+          "max_ms": 1097
+        },
+        "per_viewer_per_second": {
+          "bytes_on_the_wire": 12602.66,
+          "bytes_before_compression": 195429.22,
+          "messages": 1.0
+        },
+        "viewer_disconnects": {},
+        "generator": {
+          "send_delay": {
+            "count": 90000,
+            "p50_ms": 0.6,
+            "p95_ms": 1.4,
+            "p99_ms": 1.9,
+            "max_ms": 20.9
+          },
+          "event_loop_lag": {
+            "count": 5321,
+            "p50_ms": 0.5,
+            "p95_ms": 1.4,
+            "p99_ms": 5.1,
+            "max_ms": 37.2
+          },
+          "cpu_percent_of_one_core_per_process": [
+            {
+              "viewers": 3.9
+            },
+            {
+              "devices": 4.3
+            },
+            {
+              "devices": 4.3
+            }
+          ]
+        },
+        "containers": {
+          "server": {
+            "cpu_percent_mean": 51.3,
+            "cpu_percent_max": 64.3,
+            "memory_mb_mean": 78.7,
+            "memory_mb_max": 81.9,
+            "readings": 180
+          },
+          "db": {
+            "cpu_percent_mean": 23.4,
+            "cpu_percent_max": 35.65,
+            "memory_mb_mean": 70.8,
+            "memory_mb_max": 78.5,
+            "readings": 180
+          },
+          "loadgen": {
+            "cpu_percent_mean": 12.9,
+            "cpu_percent_max": 16.19,
+            "memory_mb_mean": 91.9,
+            "memory_mb_max": 99.2,
+            "readings": 180
+          },
+          "other_containers_cpu_percent_mean": 0
+        },
+        "rows_expected": 120000,
+        "rows_stored": 120000,
+        "rows_missing": 0,
+        "alerts_stored": 102,
+        "server_tracebacks": 0,
+        "failed_checks": [],
+        "passed": true
+      }
+    },
+    {
+      "variant": "final",
+      "round": 3,
+      "report": {
+        "athletes": 1000,
+        "viewers": 20,
+        "warmup_s": 30,
+        "measure_s": 90,
+        "upload_latency": {
+          "count": 90000,
+          "p50_ms": 2.1,
+          "p95_ms": 23.5,
+          "p99_ms": 59.2,
+          "max_ms": 269.4
+        },
+        "samples_per_second": 1000.0,
+        "errors": {},
+        "samples_created": 120000,
+        "samples_acknowledged": 120000,
+        "samples_rejected": 0,
+        "batch_sizes": {
+          "1": 120000
+        },
+        "finished_after_last_sample_s": 0.2,
+        "upload_to_viewer": {
+          "count": 1777800,
+          "p50_ms": 513,
+          "p95_ms": 988,
+          "p99_ms": 1029,
+          "max_ms": 1088
+        },
+        "per_viewer_per_second": {
+          "bytes_on_the_wire": 12635.18,
+          "bytes_before_compression": 195136.37,
+          "messages": 1.0
+        },
+        "viewer_disconnects": {},
+        "generator": {
+          "send_delay": {
+            "count": 90000,
+            "p50_ms": 0.6,
+            "p95_ms": 1.4,
+            "p99_ms": 2.0,
+            "max_ms": 16.6
+          },
+          "event_loop_lag": {
+            "count": 5316,
+            "p50_ms": 0.5,
+            "p95_ms": 1.5,
+            "p99_ms": 9.0,
+            "max_ms": 41.1
+          },
+          "cpu_percent_of_one_core_per_process": [
+            {
+              "viewers": 3.9
+            },
+            {
+              "devices": 4.5
+            },
+            {
+              "devices": 4.5
+            }
+          ]
+        },
+        "containers": {
+          "server": {
+            "cpu_percent_mean": 55.0,
+            "cpu_percent_max": 78.41,
+            "memory_mb_mean": 79.6,
+            "memory_mb_max": 83.1,
+            "readings": 180
+          },
+          "db": {
+            "cpu_percent_mean": 24.9,
+            "cpu_percent_max": 41.1,
+            "memory_mb_mean": 71.8,
+            "memory_mb_max": 80.3,
+            "readings": 180
+          },
+          "loadgen": {
+            "cpu_percent_mean": 13.2,
+            "cpu_percent_max": 22.65,
+            "memory_mb_mean": 92.1,
+            "memory_mb_max": 99.8,
+            "readings": 180
+          },
+          "other_containers_cpu_percent_mean": 0
+        },
+        "rows_expected": 120000,
+        "rows_stored": 120000,
+        "rows_missing": 0,
+        "alerts_stored": 102,
+        "server_tracebacks": 0,
+        "failed_checks": [],
+        "passed": true
+      }
+    }
+  ]
+}

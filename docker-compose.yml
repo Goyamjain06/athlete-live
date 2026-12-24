@@ -16,7 +16,7 @@ services:
       POSTGRES_PASSWORD: local-dev-only
       POSTGRES_DB: athlete_live
     # Bound to localhost: tests on this machine need it, the network does not.
-    ports: ["127.0.0.1:5432:5432"]
+    ports: ["127.0.0.1:${DB_PORT:-5432}:5432"]
     volumes:
       - pgdata:/var/lib/postgresql/data
       # Postgres runs these only when the volume is empty.
@@ -37,7 +37,7 @@ services:
     environment:
       DATABASE_URL: postgresql://athlete:local-dev-only@db:5432/athlete_live
     # Localhost only: there is no authentication yet.
-    ports: ["127.0.0.1:8000:8000"]
+    ports: ["127.0.0.1:${SERVER_PORT:-8000}:8000"]
     depends_on:
       db:
         condition: service_healthy

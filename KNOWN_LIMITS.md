@@ -1,6 +1,6 @@
 # Known limits
 
-Collected while building. The README will use this list.
+Collected while building. The README has the most important ones.
 
 ## Alerts and signal quality
 
