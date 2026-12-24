@@ -67,7 +67,24 @@ export function drawTrace(canvas, points, now, colors) {
   drawLines(pen, points, toX, toY, colors);
 }
 
-export function drawHistory(canvas, history, now, colors) {
+// Lines at every 20 bpm, or at the given levels.
+export function chartScale(values, levels) {
+  const lowest = Math.min(...values);
+  const highest = Math.max(...values);
+  if (!levels) {
+    const low = Math.floor((lowest - 5) / 20) * 20;
+    const high = Math.max(low + 40, Math.ceil((highest + 5) / 20) * 20);
+    const lines = [];
+    for (let bpm = low; bpm <= high; bpm += 20) lines.push(bpm);
+    return { low, high, lines };
+  }
+  // Reaches the nearest level on both sides, so there is always a line to read against.
+  const low = levels.findLast((bpm) => bpm <= lowest) ?? Math.floor((lowest - 5) / 10) * 10;
+  const high = levels.find((bpm) => bpm > highest) ?? Math.ceil((highest + 5) / 10) * 10;
+  return { low, high, lines: levels.filter((bpm) => bpm >= low && bpm <= high) };
+}
+
+export function drawHistory(canvas, history, now, colors, levels = null) {
   const pen = prepare(canvas);
   if (!history.points.some((point) => point.heartRate !== null)) return;
 
@@ -77,18 +94,20 @@ export function drawHistory(canvas, history, now, colors) {
   const bottom = canvas.clientHeight - 26;
   // Poor readings are drawn too, so they must fit even though min and max skip them.
   const values = history.points.map((point) => point.heartRate).filter((bpm) => bpm !== null);
-  const low = Math.floor((Math.min(...values) - 5) / 20) * 20;
-  const high = Math.max(low + 40, Math.ceil((Math.max(...values) + 5) / 20) * 20);
+  const { low, high, lines } = chartScale(values, levels);
   const toX = (time) => right - ((now - time) / 600000) * (right - left);
   const toY = (bpm) => bottom - ((bpm - low) / (high - low)) * (bottom - top);
 
-  pen.font = "14px system-ui, sans-serif";
+  pen.font = "14px Figtree, system-ui, sans-serif";
   pen.fillStyle = colors.text;
   pen.strokeStyle = colors.grid;
   pen.textBaseline = "middle";
   pen.textAlign = "right";
-  for (let bpm = low; bpm <= high; bpm += 20) {
-    pen.fillText(bpm, left - 8, toY(bpm));
+  // An end of the scale that is not a level gets its number, but no line.
+  for (const bpm of new Set([low, ...lines, high])) {
+    const crowded = !lines.includes(bpm) && lines.some((l) => Math.abs(toY(l) - toY(bpm)) < 16);
+    if (!crowded) pen.fillText(bpm, left - 8, toY(bpm));
+    if (!lines.includes(bpm)) continue;
     pen.beginPath();
     pen.moveTo(left, toY(bpm));
     pen.lineTo(right, toY(bpm));

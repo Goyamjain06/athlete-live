@@ -15,6 +15,7 @@ const show = (id, text) => { byId(id).textContent = text; };
 const id = location.pathname.split("/").pop();
 const athlete = { alertAt: null };
 let zones = [];
+let maximum = 0;
 let history = null;
 let historyFailed = false;
 let chartShown = false;
@@ -23,7 +24,8 @@ function receive(message) {
   if (message.type === "snapshot") {
     show("name", message.name);
     document.title = `${message.name} - athlete-live`;
-    buildZones(message.max_heart_rate, message.zones_from_percent);
+    maximum = message.max_heart_rate;
+    buildZones(message.zones_from_percent);
     loadHistory();
   }
   for (const reading of message.athletes) {
@@ -55,7 +57,7 @@ function addPoints(points) {
   }
 }
 
-function buildZones(maximum, fromPercent) {
+function buildZones(fromPercent) {
   const from = fromPercent.map((percent) => Math.ceil((maximum * percent) / 100));
   const items = from.map((bpm, index) => {
     const next = from[index + 1];
@@ -66,13 +68,22 @@ function buildZones(maximum, fromPercent) {
     };
   });
   items.unshift({ from: 0, name: "Below zone 1", range: `under ${from[0]} bpm` });
-  zones = items.map((zone) => {
+  zones = items.map((zone, index) => {
     const row = byId("zone").content.firstElementChild.cloneNode(true);
     row.querySelector(".zone-name").textContent = zone.name;
     row.querySelector(".zone-range").textContent = zone.range;
+    row.classList.add(`zone-${index}`);
     return { ...zone, row };
   });
   byId("zones").replaceChildren(...zones.map((zone) => zone.row).reverse());
+  byId("segments").replaceChildren(
+    ...from.map((bpm, index) => {
+      const segment = document.createElement("li");
+      segment.className = `zone-${index + 1}`;
+      segment.textContent = bpm;
+      return segment;
+    }),
+  );
   show("zones-note",
     `Zones start at ${fromPercent.join(", ")}% of a demo maximum of ${maximum} bpm, ` +
     "not a medical limit. Only time between good readings counts.");
@@ -99,18 +110,35 @@ function render() {
   byId("simulated").hidden = !reading.simulated;
   show("bpm", reading.heart_rate ?? "--");
   show("status", chartShown ? `${reading.heart_rate ?? "--"} bpm, ${athlete.status}` : athlete.status);
-  show("reason", reasonText(athlete));
   show("age", describeAge(ageOf(athlete, now)));
   show("alert", alertText(athlete, now));
+  byId("athlete").classList.toggle("live", athlete.status === "Live");
   byId("athlete").classList.toggle("untrusted", athlete.status !== "Live");
   byId("athlete").classList.toggle("alerting", isAlerting(athlete));
 
-  renderSession(reading, now);
+  const live = athlete.status === "Live";
+  const zone = live ? zones.findLast(({ from }) => reading.heart_rate >= from) : null;
+  show("zone-now", zone?.name ?? "");
+  show("reason", reasonText(athlete));
+  show("outdated", { "Stale": "No recent reading", "Not live": "Not connected" }[athlete.status] ?? "");
+  renderMarker(live ? reading.heart_rate : null);
+  renderSession(reading, zone, now);
   listAlerts(byId("past-alerts"), history, athlete, now);
   if (chartShown) renderChart(now);
 }
 
-function renderSession({ session, heart_rate: heartRate }, now) {
+function renderMarker(heartRate) {
+  const marker = byId("marker");
+  marker.hidden = heartRate === null;
+  if (marker.hidden) return;
+  const start = zones[1].from;
+  const share = (heartRate - start) / (maximum - start);
+  marker.style.left = `${100 * Math.min(1, Math.max(0, share))}%`;
+  marker.classList.toggle("below", share < 0);
+  marker.classList.toggle("above", share > 1);
+}
+
+function renderSession({ session }, current, now) {
   const age = session.started_s_ago + (now - athlete.receivedAt) / 1000;
   const started = new Date(Date.now() - age * 1000);
   show("started", `Started ${started.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}, ${describeAge(age)}`);
@@ -119,7 +147,6 @@ function renderSession({ session, heart_rate: heartRate }, now) {
 
   const seconds = [session.below_s, ...session.zones_s];
   const total = seconds.reduce((sum, value) => sum + value, 0);
-  const current = athlete.status === "Live" ? zones.findLast((zone) => heartRate >= zone.from) : null;
   zones.forEach((zone, index) => {
     const share = total ? Math.round((100 * seconds[index]) / total) : 0;
     zone.row.querySelector(".zone-time").textContent = describeDuration(seconds[index]);
@@ -138,7 +165,8 @@ function describeDuration(seconds) {
 
 function renderChart(now) {
   const points = (history?.points ?? []).filter((point) => now - point.time <= CHART_MS);
-  drawHistory(byId("chart"), { points }, now, chartColors(athlete));
+  const boundaries = zones.slice(1).map((zone) => zone.from);
+  drawHistory(byId("chart"), { points }, now, chartColors(athlete), boundaries);
   show("chart-note", chartNote(points));
 }
 

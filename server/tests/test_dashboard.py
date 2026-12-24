@@ -66,8 +66,8 @@ async def test_page_shows_disconnection_and_recovers(page, empty_server, client)
     empty_server.kill()
     await expect(connection).to_have_text(re.compile("^Disconnected"))
     # Dark text on the inverted strip. An unreadable warning is no warning.
-    await expect(connection).to_have_css("color", "rgb(13, 16, 18)")
-    await expect(page.locator("header")).to_have_css("background-color", "rgb(242, 244, 243)")
+    await expect(connection).to_have_css("color", "rgb(28, 26, 23)")
+    await expect(page.locator("header")).to_have_css("background-color", "rgb(241, 236, 226)")
     await expect(page.locator(".status")).to_have_text("Not live")
 
     empty_server.start()
@@ -201,7 +201,7 @@ async def test_poor_and_lost_readings_are_muted_and_say_why(page, empty_server, 
     await expect(rows.nth(1).locator(".status")).to_have_text("Signal lost")
     await expect(rows.nth(1).locator(".reason")).to_have_text("No heart rate")
     await expect(rows.nth(2).locator(".status")).to_have_text("Live")
-    muted, trusted = "rgb(152, 164, 170)", "rgb(242, 244, 243)"
+    muted, trusted = "rgb(174, 165, 150)", "rgb(241, 236, 226)"
     await expect(rows.nth(0).locator(".bpm")).to_have_css("color", muted)
     await expect(rows.nth(2).locator(".bpm")).to_have_css("color", trusted)
 

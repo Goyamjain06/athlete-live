@@ -59,7 +59,7 @@ async def test_poor_reading_is_muted_with_its_reason_then_stale(page, empty_serv
     await page.goto(f"{empty_server.url}/athlete/1")
     await expect(page.locator("#status")).to_have_text("Poor")
     await expect(page.locator("#reason")).to_have_text("Sudden jump")
-    await expect(page.locator("#bpm")).to_have_css("color", "rgb(152, 164, 170)")
+    await expect(page.locator("#bpm")).to_have_css("color", "rgb(174, 165, 150)")
     await expect(page.locator("#high")).to_have_text("121")
     await expect(page.locator("#zones .current")).to_have_count(0)
     await expect(page.locator("#status")).to_have_text("Stale", timeout=13000)
@@ -133,3 +133,150 @@ async def test_page_without_readings_never_scrolls_sideways(page, empty_server, 
     await page.goto(f"{empty_server.url}/athlete/1")
     await expect(page.locator("#bpm")).to_have_text("199")
     assert await page.evaluate(OVERFLOW) == 0
+
+
+async def test_marker_follows_the_zones_and_stops_at_the_ends(page, empty_server, client):  # noqa: F811
+    marker = page.locator("#marker")
+    cases = [
+        (1, 60, "Below zone 1", "0%", "below"),
+        (2, 95, "Zone 1", "0%", ""),
+        (3, 133, "Zone 3", "40%", ""),
+        (4, 190, "Zone 5", "100%", ""),
+        (5, 205, "Zone 5", "100%", "above"),
+    ]
+    for athlete_id, heart_rate, zone, left, outside in cases:
+        await client.post("/ingest", json=recording(athlete_id, ago(1), [heart_rate, heart_rate]))
+        await page.goto(f"{empty_server.url}/athlete/{athlete_id}")
+        await expect(page.locator("#zone-now")).to_have_text(zone)
+        await expect(marker).to_be_visible()
+        assert await marker.evaluate("(m) => [m.style.left, m.className]") == [left, outside]
+    assert await page.locator("#segments li").all_text_contents() == ["95", "114", "133", "152", "171"]
+
+
+@pytest.mark.parametrize(
+    "seconds_ago, heart_rates, label",
+    [
+        (2, [120, 121, 190], "Sudden jump"),
+        (8, [120] + [None] * 8, "No heart rate"),
+        (60, [120, 121, 122], "No recent reading"),
+    ],
+)
+async def test_marker_is_hidden_without_a_good_reading(
+    page, empty_server, client, seconds_ago, heart_rates, label  # noqa: F811
+):
+    await client.post("/ingest", json=recording(1, ago(seconds_ago), heart_rates))
+    await page.goto(f"{empty_server.url}/athlete/1")
+    await expect(page.locator("#label")).to_have_text(f"bpm {label}")
+    await expect(page.locator("#marker")).to_be_hidden()
+
+
+async def test_marker_only_glides_if_motion_is_welcome(page, empty_server, client):  # noqa: F811
+    await client.post("/ingest", json=recording(1, ago(1), [120, 121]))
+    await page.goto(f"{empty_server.url}/athlete/1")
+    await expect(page.locator("#marker")).to_have_css("transition-duration", "0.4s")
+    await page.emulate_media(reduced_motion="reduce")
+    await expect(page.locator("#marker")).to_have_css("transition-duration", "0s")
+
+
+async def test_every_digit_is_equally_wide_in_figtree(page, empty_server, client):  # noqa: F811
+    await client.post("/ingest", json=recording(1, ago(1), [120, 121]))
+    fonts = []
+    page.on("request", lambda r: fonts.append(r.url) if r.resource_type == "font" else None)
+    for path, selector in [("/", ".bpm"), ("/athlete/1", "#bpm")]:
+        await page.goto(empty_server.url + path)
+        widths = await page.locator(selector).evaluate(
+            """async (element) => {
+              await document.fonts.ready;
+              const probe = element.cloneNode();
+              probe.style.cssText = "position: absolute; display: inline; width: auto";
+              element.parentNode.append(probe);
+              const widths = {};
+              for (const weight of [400, 600, 700]) {
+                probe.style.fontWeight = weight;
+                widths[weight] = [..."0123456789"].map((digit) => {
+                  probe.textContent = digit.repeat(3);
+                  return Math.round(probe.getBoundingClientRect().width * 10);
+                });
+              }
+              probe.remove();
+              return [document.fonts.check("16px Figtree"), widths];
+            }"""
+        )
+        assert widths[0]
+        for per_digit in widths[1].values():
+            assert len(set(per_digit)) == 1
+    assert fonts and all(url.startswith(empty_server.url) for url in fonts)
+
+
+LOW_CONTRAST = """() => {
+  const parse = (color) => color.match(/[\\d.]+/g).map(Number);
+  const luminance = ([r, g, b]) => {
+    const [x, y, z] = [r, g, b].map((v) => {
+      v /= 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * x + 0.7152 * y + 0.0722 * z;
+  };
+  const behind = (element) => {
+    for (let e = element; e; e = e.parentElement) {
+      const color = parse(getComputedStyle(e).backgroundColor);
+      if (color.length === 3 || color[3] === 1) return color;
+    }
+  };
+  const bad = [];
+  let checked = 0;
+  for (const element of document.querySelectorAll("body *")) {
+    const own = [...element.childNodes].some((n) => n.nodeType === 3 && n.data.trim());
+    if (!own || !element.checkVisibility({ visibilityProperty: true })) continue;
+    checked += 1;
+    const [a, b] = [parse(getComputedStyle(element).color), behind(element)].map(luminance);
+    const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    if (ratio < 4.5) bad.push([element.id || element.className, ratio]);
+  }
+  return [checked, bad];
+}"""
+
+
+async def test_all_text_meets_wcag_aa(page, empty_server, client):  # noqa: F811
+    async def check(at_least):
+        checked, bad = await page.evaluate(LOW_CONTRAST)
+        assert bad == []
+        assert checked >= at_least
+
+    await client.post("/ingest", json=recording(1, ago(40), [190] * 41))
+    await client.post("/ingest", json=recording(2, ago(2), [120, 121, 190]))
+    await client.post("/ingest", json=recording(3, ago(60), [120, 121]))
+    for athlete_id in (1, 2, 3):
+        await page.goto(f"{empty_server.url}/athlete/{athlete_id}")
+        await expect(page.locator("#past-alerts li").first).to_be_visible()
+        await check(30)
+    await page.goto(f"{empty_server.url}/athlete/999")
+    await check(3)
+    await page.goto(empty_server.url)
+    await page.locator(".row").first.click()
+    await expect(page.locator("#panel-alerts li").first).to_be_visible()
+    await check(40)
+    empty_server.kill()
+    await expect(page.locator("#connection")).to_have_text("Disconnected")
+    await check(40)
+    empty_server.start()
+
+
+async def test_chart_scale_ends_at_zone_boundaries(page, empty_server):  # noqa: F811
+    await page.goto(empty_server.url)
+    scales = await page.evaluate(
+        """async () => {
+          const { chartScale } = await import("/trace.js");
+          const zones = [95, 114, 133, 152, 171];
+          return [[135, 148], [100, 160], [58, 71], [150, 204]].map((v) => {
+            const { low, high, lines } = chartScale(v, zones);
+            return [low, high, lines];
+          });
+        }"""
+    )
+    assert scales == [
+        [133, 152, [133, 152]],
+        [95, 171, [95, 114, 133, 152, 171]],
+        [50, 95, [95]],
+        [133, 210, [133, 152, 171]],
+    ]

@@ -18,13 +18,23 @@
   <main id="athlete">
     <section id="now">
       <h1 id="name"></h1>
+      <p id="signal"><b id="status"></b> <span id="age"></span></p>
       <p id="simulated" hidden>Simulated</p>
       <p id="alert"></p>
       <div id="hero">
-        <p id="number"><span id="bpm">--</span> <span id="unit">bpm</span></p>
+        <p id="number"><span id="bpm">--</span></p>
         <canvas id="chart" role="img" aria-label="Heart rate over the last 10 minutes" hidden></canvas>
       </div>
-      <p id="signal"><b id="status"></b> <span id="reason"></span> <span id="age"></span></p>
+      <p id="label"><span id="unit">bpm</span> <span id="zone-now"></span><span id="reason"></span><span id="outdated"></span></p>
+      <div id="zone-bar" aria-hidden="true">
+        <span id="marker" hidden></span>
+        <ul id="segments"></ul>
+      </div>
+      <dl id="range">
+        <div><dt>Low</dt><dd id="low">--</dd></div>
+        <div><dt>High</dt><dd id="high">--</dd></div>
+      </dl>
+      <p id="session">This session. <span id="started">No readings yet</span></p>
       <div id="views" role="group" aria-label="View">
         <button type="button" id="show-number" aria-pressed="true">Now</button>
         <button type="button" id="show-chart" aria-pressed="false">10 minutes</button>
@@ -33,14 +43,6 @@
     </section>
 
     <div id="details">
-      <section>
-        <h2>This session</h2>
-        <p id="started">No readings yet</p>
-        <dl>
-          <div><dt>Low</dt><dd id="low">--</dd></div>
-          <div><dt>High</dt><dd id="high">--</dd></div>
-        </dl>
-      </section>
       <section>
         <h2>Time in zones</h2>
         <ul id="zones"></ul>

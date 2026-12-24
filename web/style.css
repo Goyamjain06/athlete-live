@@ -1,12 +1,19 @@
+@font-face {
+  font-family: Figtree;
+  src: url("/fonts/Figtree.woff2") format("woff2");
+  font-weight: 300 900;
+  font-display: swap;
+}
+
 :root {
   color-scheme: dark;
-  --page: #0d1012;
-  --raised: #191f23;
-  --line: #2b3338;
-  --text: #f2f4f3;
-  --muted: #98a4aa;
-  /* Only ever means "live now" or "selected". */
-  --accent: #ffd23c;
+  --page: #1c1a17;
+  --raised: #272420;
+  --line: #3b3630;
+  --text: #f1ece2;
+  --muted: #aea596;
+  /* Only ever means "live now", "selected" or "current zone". */
+  --accent: #d2a955;
   /* Only ever means an alert that is active now. */
   --alert: #d3222b;
 
@@ -23,7 +30,7 @@
 body {
   background: var(--page);
   color: var(--text);
-  font: 16px/1.3 system-ui, sans-serif;
+  font: 16px/1.35 Figtree, system-ui, sans-serif;
   /* Every digit gets the same width, so numbers do not shift as they change. */
   font-variant-numeric: tabular-nums;
 }
