@@ -6,14 +6,19 @@
 namespace {
 
 constexpr int kIntervalSeconds = 60;  // hard for this long, then easy for as long
-constexpr int kContactCycle = 75;
+// Long enough above 180 bpm to start an alert, then low enough to end it.
+constexpr int kOverloadHard = 120;
+constexpr int kOverloadEasy = 90;
+
+constexpr int kFaultCycle = 75;
 constexpr int kContactLost = 12;
+constexpr int kShaking = 8;
 
 }  // namespace
 
-Simulator::Simulator(Effort effort, bool loses_contact)
+Simulator::Simulator(Effort effort, SensorFault fault)
     : effort_(effort),
-      loses_contact_(loses_contact),
+      fault_(fault),
       personal_offset_(std::uniform_real_distribution<double>(-8, 8)(random_)),
       second_(std::uniform_int_distribution<int>(0, 2 * kIntervalSeconds)(random_)),
       heart_rate_(target()) {}
@@ -25,10 +30,12 @@ double Simulator::target() const {
         case Effort::Steady:
             return 142 + personal_offset_;
         case Effort::Intervals:
+            return (second_ / kIntervalSeconds % 2 == 0 ? 172 : 112) + personal_offset_;
+        case Effort::Overload:
             break;
     }
-    const bool hard = second_ / kIntervalSeconds % 2 == 0;
-    return (hard ? 172 : 112) + personal_offset_;
+    const bool hard = second_ % (kOverloadHard + kOverloadEasy) < kOverloadHard;
+    return (hard ? 194 : 130) + personal_offset_;
 }
 
 RawReading Simulator::next() {
@@ -43,8 +50,11 @@ RawReading Simulator::next() {
     reading.motion_g =
         std::abs(std::normal_distribution<double>(1 + effort, 0.02 + 0.15 * effort)(random_));
 
-    if (loses_contact_ && second_ % kContactCycle < kContactLost) {
+    const int in_cycle = second_ % kFaultCycle;
+    if (fault_ == SensorFault::Contact && in_cycle < kContactLost) {
         reading.heart_rate = std::numeric_limits<double>::quiet_NaN();
     }
+    if (fault_ == SensorFault::Spike && in_cycle == 0) reading.heart_rate += 70;
+    if (fault_ == SensorFault::Motion && in_cycle < kShaking) reading.motion_g += 3;
     return reading;
 }

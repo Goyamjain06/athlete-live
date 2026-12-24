@@ -2,7 +2,8 @@
 const GAP_MS = 2500;
 
 // Turns points into separate lines. A missing reading ends the current line, so
-// it can never be drawn as zero or joined over.
+// it can never be drawn as zero or joined over. Good and poor readings never share
+// a line, so a spike stands alone.
 export function splitAtGaps(points) {
   const lines = [];
   let line = null;
@@ -12,7 +13,7 @@ export function splitAtGaps(points) {
       line = null;
       continue;
     }
-    if (line === null || point.time - previousTime > GAP_MS) {
+    if (line === null || point.time - previousTime > GAP_MS || point.good !== line[0].good) {
       line = [];
       lines.push(line);
     }
@@ -32,44 +33,52 @@ function prepare(canvas) {
   return pen;
 }
 
-function drawLines(pen, points, toX, toY, color) {
-  pen.strokeStyle = color;
+function drawLines(pen, points, toX, toY, colors) {
   pen.lineWidth = 2;
   pen.lineJoin = "round";
   pen.lineCap = "round";
   for (const line of splitAtGaps(points)) {
+    const color = line[0].good ? colors.good : colors.poor;
+    pen.strokeStyle = color;
+    pen.fillStyle = color;
     pen.beginPath();
+    if (line.length === 1) {
+      // A lone reading, such as a spike, has no line to show it.
+      pen.arc(toX(line[0].time), toY(line[0].heartRate), 3, 0, 2 * Math.PI);
+      pen.fill();
+      continue;
+    }
     pen.moveTo(toX(line[0].time), toY(line[0].heartRate));
     for (const point of line) pen.lineTo(toX(point.time), toY(point.heartRate));
-    // Canvas skips lines of zero length, which would hide a lone reading.
-    if (line.length === 1) pen.lineTo(toX(line[0].time) + 0.1, toY(line[0].heartRate));
     pen.stroke();
   }
 }
 
 // Every row uses the same scale, so heights can be compared between athletes.
-export function drawTrace(canvas, points, now, color) {
+export function drawTrace(canvas, points, now, colors) {
   const pen = prepare(canvas);
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
-  const toX = (time) => width - 2 - ((now - time) / 60000) * width;
+  const toX = (time) => width - 3 - ((now - time) / 60000) * width;
   const toY = (bpm) => {
     const share = (Math.min(200, Math.max(40, bpm)) - 40) / 160;
-    return height - 2 - share * (height - 4);
+    return height - 3 - share * (height - 6);
   };
-  drawLines(pen, points, toX, toY, color);
+  drawLines(pen, points, toX, toY, colors);
 }
 
 export function drawHistory(canvas, history, now, colors) {
   const pen = prepare(canvas);
-  if (history.min === null) return;
+  if (!history.points.some((point) => point.heartRate !== null)) return;
 
   const left = 40;
   const right = canvas.clientWidth - 8;
   const top = 10;
   const bottom = canvas.clientHeight - 26;
-  const low = Math.floor((history.min - 5) / 20) * 20;
-  const high = Math.max(low + 40, Math.ceil((history.max + 5) / 20) * 20);
+  // Poor readings are drawn too, so they must fit even though min and max skip them.
+  const values = history.points.map((point) => point.heartRate).filter((bpm) => bpm !== null);
+  const low = Math.floor((Math.min(...values) - 5) / 20) * 20;
+  const high = Math.max(low + 40, Math.ceil((Math.max(...values) + 5) / 20) * 20);
   const toX = (time) => right - ((now - time) / 600000) * (right - left);
   const toY = (bpm) => bottom - ((bpm - low) / (high - low)) * (bottom - top);
 
@@ -94,5 +103,5 @@ export function drawHistory(canvas, history, now, colors) {
   pen.beginPath();
   pen.rect(left, 0, right - left + 2, bottom + 2);
   pen.clip();
-  drawLines(pen, history.points, toX, toY, colors.line);
+  drawLines(pen, history.points, toX, toY, colors);
 }

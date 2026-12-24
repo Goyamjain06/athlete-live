@@ -1,8 +1,12 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from itertools import groupby
 from uuid import UUID
 
 import asyncpg
+
+from alerts import to_datetime, to_sample
+from rules import Alert, State, Verdict, advance, state_from_json
 
 TRACE_LENGTH = timedelta(seconds=60)
 
@@ -19,6 +23,11 @@ class Reading:
     motion_g: float | None
     recorded_at: datetime
     received_at: datetime
+    verdict: Verdict
+
+    @property
+    def session(self) -> tuple[str, UUID]:
+        return self.device_id, self.session_id
 
     @property
     def taken_at(self) -> datetime:
@@ -29,7 +38,7 @@ class Reading:
     def is_newer_than(self, other: "Reading") -> bool:
         # Within a session seq is the true order, even if the device clock jumps.
         # Between sessions seq means nothing, so time has to decide.
-        if (self.device_id, self.session_id) == (other.device_id, other.session_id):
+        if self.session == other.session:
             return self.seq > other.seq
         return self.taken_at > other.taken_at
 
@@ -39,12 +48,14 @@ class TracePoint:
     version: int
     taken_at: datetime
     heart_rate: int | None
+    good: bool
 
 
 @dataclass
 class Athlete:
     newest: Reading
     version: int = 0
+    alert: Alert | None = None  # open in the session of the newest reading
     trace: list[TracePoint] = field(default_factory=list)
 
 
@@ -59,7 +70,8 @@ class LiveState:
         self.version = 0
         self._athletes: dict[int, Athlete] = {}
 
-    def add(self, readings: list[Reading]) -> None:
+    def add(self, readings: list[Reading], open_alert: Alert | None) -> None:
+        """All readings must come from one session. open_alert is its alert, if any."""
         self.version += 1
         trace_start = datetime.now(timezone.utc) - TRACE_LENGTH
         for reading in readings:
@@ -74,9 +86,24 @@ class LiveState:
             if reading.taken_at >= trace_start:
                 athlete.trace = [p for p in athlete.trace if p.taken_at >= trace_start]
                 athlete.trace.append(
-                    TracePoint(self.version, reading.taken_at, reading.heart_rate)
+                    TracePoint(
+                        self.version,
+                        reading.taken_at,
+                        reading.heart_rate,
+                        reading.verdict.quality == "good",
+                    )
                 )
                 athlete.version = self.version
+        # Late data from an older session can add a past alert, never a current one.
+        if athlete.newest.session == reading.session and athlete.alert != open_alert:
+            athlete.alert = open_alert
+            athlete.version = self.version
+
+    def open_alert(self, athlete_id: int) -> tuple[str, UUID, int] | None:
+        athlete = self._athletes.get(athlete_id)
+        if athlete is None or athlete.alert is None:
+            return None
+        return *athlete.newest.session, athlete.alert.start_seq
 
     def changed_since(self, version: int) -> list[dict]:
         now = datetime.now(timezone.utc)
@@ -88,9 +115,12 @@ class LiveState:
                 "heart_rate": a.newest.heart_rate,
                 "motion_g": a.newest.motion_g,
                 "age_s": age_s(a.newest.taken_at, now),
+                "quality": a.newest.verdict.quality,
+                "reason": a.newest.verdict.reason,
+                "alert_age_s": alert_age_s(a, now),
                 # Only the points this viewer does not have yet.
                 "trace": [
-                    [age_s(p.taken_at, now), p.heart_rate]
+                    [age_s(p.taken_at, now), p.heart_rate, p.good]
                     for p in a.trace
                     if p.version > version and p.taken_at >= now - TRACE_LENGTH
                 ],
@@ -105,11 +135,20 @@ def age_s(taken_at: datetime, now: datetime) -> float:
     return max(0.0, round((now - taken_at).total_seconds(), 1))
 
 
+def alert_age_s(athlete: Athlete, now: datetime) -> float | None:
+    if athlete.alert is None:
+        return None
+    # The start is on the device clock. Correct it by as much as that runs ahead.
+    clock_ahead = athlete.newest.recorded_at - athlete.newest.taken_at
+    return age_s(to_datetime(athlete.alert.started_at) - clock_ahead, now)
+
+
 # Walks the primary key backwards once per session instead of reading every
-# sample. Devices sample at 1 Hz, so 60 rows cover the trace; a session that has
-# been quiet for longer only needs its last reading.
+# sample. Devices sample at 1 Hz, so 120 rows cover the trace and the minute
+# before it, which the flat signal rule needs. A session that has been quiet for
+# longer only needs its last reading.
 RECENT_PER_SESSION = """
-    SELECT s.athlete_id, a.name, s.simulated, s.device_id, s.session_id,
+    SELECT s.athlete_id, a.name, s.simulated, s.device_id, s.session_id, s.rule_state,
            recent.seq, recent.heart_rate, recent.motion_g,
            recent.recorded_at, recent.received_at
     FROM sessions s
@@ -126,8 +165,9 @@ RECENT_PER_SESSION = """
         FROM samples
         WHERE device_id = s.device_id AND session_id = s.session_id
         ORDER BY seq DESC
-        LIMIT CASE WHEN last.received_at > $1 THEN 60 ELSE 1 END
+        LIMIT CASE WHEN last.received_at > $1 THEN 120 ELSE 1 END
     ) AS recent
+    ORDER BY s.device_id, s.session_id, recent.seq
 """
 
 
@@ -135,5 +175,11 @@ async def load_live_state(pool: asyncpg.Pool) -> LiveState:
     live = LiveState()
     trace_start = datetime.now(timezone.utc) - TRACE_LENGTH
     rows = await pool.fetch(RECENT_PER_SESSION, trace_start)
-    live.add([Reading(**row) for row in rows])
+    for _, group in groupby(rows, key=lambda row: (row["device_id"], row["session_id"])):
+        session_rows = [dict(row) for row in group]
+        verdicts = advance(State(), [to_sample(row) for row in session_rows]).verdicts
+        saved_state = [row.pop("rule_state") for row in session_rows][-1]
+        readings = [Reading(**row, verdict=verdicts[row["seq"]]) for row in session_rows]
+        state = state_from_json(saved_state) if saved_state else State()
+        live.add(readings, state.alert.active)
     return live

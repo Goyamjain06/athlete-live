@@ -73,7 +73,7 @@ def server(test_database):
 @pytest.fixture
 async def db(test_database):
     conn = await asyncpg.connect(TEST_URL)
-    await conn.execute("TRUNCATE sessions, samples")
+    await conn.execute("TRUNCATE sessions, samples, alerts")
     await conn.execute("DELETE FROM athletes WHERE athlete_id > 12")
     yield conn
     await conn.close()

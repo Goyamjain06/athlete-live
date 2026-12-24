@@ -8,6 +8,9 @@ const MAX_RETRY_MS = 10000;
 // Any slower and the maximum lags visibly behind the current heart rate.
 const HISTORY_REFRESH_MS = 1000;
 
+// Statuses that say nothing about this moment.
+const OUTDATED = new Set(["Stale", "Not live"]);
+
 const byId = (id) => document.getElementById(id);
 const rows = byId("rows");
 const problemsFirst = byId("problems-first");
@@ -68,8 +71,9 @@ function update(reading) {
   const now = performance.now();
   athlete.reading = reading;
   athlete.takenAt = now - reading.age_s * 1000;
-  for (const [age, heartRate] of reading.trace) {
-    athlete.trace.push({ time: now - age * 1000, heartRate });
+  athlete.alertAt = reading.alert_age_s === null ? null : now - reading.alert_age_s * 1000;
+  for (const [age, heartRate, good] of reading.trace) {
+    athlete.trace.push({ time: now - age * 1000, heartRate, good });
   }
   // A late upload brings points that belong before the ones already here.
   athlete.trace.sort((a, b) => a.time - b.time);
@@ -107,29 +111,45 @@ function ageOf(athlete, now) {
 function statusOf(athlete, now) {
   if (ageOf(athlete, now) > STALE_AFTER_S) return "Stale";
   if (!connected) return "Not live";
-  if (athlete.reading.heart_rate === null) return "No reading";
-  return "Live";
+  return { good: "Live", poor: "Poor", missing: "No reading", lost: "Signal lost" }[
+    athlete.reading.quality
+  ];
+}
+
+// Old news must not look like an alert that is happening now.
+function isAlerting(athlete) {
+  return athlete.alertAt !== null && !OUTDATED.has(athlete.status);
+}
+
+function describeTime(seconds) {
+  if (seconds < 60) return `${Math.floor(seconds)} s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min`;
+  return `${Math.floor(seconds / 3600)} h`;
 }
 
 function describeAge(seconds) {
-  if (seconds < 60) return `${Math.floor(seconds)} s ago`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
-  return `${Math.floor(seconds / 3600)} h ago`;
+  return `${describeTime(seconds)} ago`;
 }
 
 function render() {
   const now = performance.now();
-  const counts = { "Live": 0, "Stale": 0, "No reading": 0, "Not live": 0 };
+  const counts = { "Live": 0, "Poor": 0, "No reading": 0, "Signal lost": 0, "Stale": 0, "Not live": 0 };
+  let alertCount = 0;
   for (const athlete of athletes.values()) {
     athlete.status = statusOf(athlete, now);
     counts[athlete.status] += 1;
+    if (isAlerting(athlete)) alertCount += 1;
     renderRow(athlete, now);
   }
   sortRows();
 
+  byId("alert-count").textContent = alertCount;
+  byId("alert-label").textContent = alertCount === 1 ? "alert" : "alerts";
+  byId("alerts").classList.toggle("active", alertCount > 0);
   byId("live-count").textContent = counts["Live"];
+  byId("poor-count").textContent = counts["Poor"];
   byId("stale-count").textContent = counts["Stale"];
-  byId("missing-count").textContent = counts["No reading"];
+  byId("missing-count").textContent = counts["No reading"] + counts["Signal lost"];
   byId("total-count").textContent = athletes.size;
   byId("total-label").textContent = athletes.size === 1 ? "athlete" : "athletes";
   byId("empty").hidden = !connected || athletes.size > 0;
@@ -150,15 +170,33 @@ function renderRow(athlete, now) {
   show(".status", status);
   show(".age", describeAge(ageOf(athlete, now)));
   row.querySelector(".simulated").hidden = !reading.simulated;
-  row.classList.toggle("old", status === "Stale" || status === "Not live");
+  show(".alert", alertText(athlete, now));
+  show(".reason", OUTDATED.has(status) ? "" : reading.reason ?? "");
+  row.classList.toggle("old", OUTDATED.has(status));
+  row.classList.toggle("untrusted", status !== "Live");
+  row.classList.toggle("alerting", isAlerting(athlete));
   row.classList.toggle("selected", athlete.id === selectedId);
 
   athlete.trace = athlete.trace.filter((point) => now - point.time <= TRACE_MS);
-  drawTrace(row.querySelector(".trace"), athlete.trace, now, status === "Live" ? accent : muted);
+  drawTrace(row.querySelector(".trace"), athlete.trace, now, lineColors(status));
+}
+
+function lineColors(status) {
+  return { good: OUTDATED.has(status) ? muted : accent, poor: muted };
+}
+
+function alertText(athlete, now) {
+  if (athlete.alertAt === null) return "";
+  if (!isAlerting(athlete)) return "Last known: alert";
+  return `ALERT ${describeTime((now - athlete.alertAt) / 1000)}`;
 }
 
 function sortRows() {
-  const rank = (athlete) => (problemsFirst.checked && athlete.status === "Live" ? 1 : 0);
+  const rank = (athlete) => {
+    if (!problemsFirst.checked) return 0;
+    if (isAlerting(athlete)) return 0;
+    return athlete.status === "Live" ? 2 : 1;
+  };
   const wanted = [...athletes.values()]
     .sort((a, b) => rank(a) - rank(b) || a.id - b.id)
     .map((athlete) => athlete.row);
@@ -215,7 +253,9 @@ async function loadHistory() {
     const now = performance.now();
     history = {
       ...loaded,
-      points: loaded.points.map(([age, heartRate]) => ({ time: now - age * 1000, heartRate })),
+      points: loaded.points.map(([age, heartRate, good]) => ({
+        time: now - age * 1000, heartRate, good,
+      })),
     };
   }
   renderPanel(performance.now());
@@ -233,20 +273,39 @@ function renderPanel(now) {
   byId("panel-simulated").hidden = !reading.simulated;
   byId("panel-now").textContent =
     `${reading.heart_rate ?? "--"} bpm, ${status}, ${describeAge(ageOf(athlete, now))}`;
+  byId("panel-reason").textContent = OUTDATED.has(status) ? "" : reading.reason ?? "";
   byId("panel-min").textContent = history?.min ?? "--";
   byId("panel-average").textContent = history?.average ?? "--";
   byId("panel-max").textContent = history?.max ?? "--";
   byId("panel-note").textContent = panelNote();
-  drawHistory(byId("panel-chart"), history ?? { min: null }, now, {
-    line: status === "Live" ? accent : muted, text: muted, grid: gridColor,
+  drawHistory(byId("panel-chart"), history ?? { points: [] }, now, {
+    ...lineColors(status), text: muted, grid: gridColor,
   });
+  renderAlerts(athlete);
+}
+
+function renderAlerts(athlete) {
+  const texts = (history?.alerts ?? []).map((alert) => {
+    const started = `Started ${describeAge(alert.started_s_ago)}`;
+    if (alert.lasted_s !== null) return `${started}, lasted ${describeTime(alert.lasted_s)}`;
+    if (!alert.current) return `${started}, end not recorded`;
+    return `${started}, ${isAlerting(athlete) ? "active now" : "last known: alert"}`;
+  });
+  if (history && texts.length === 0) texts.push("None");
+  byId("panel-alerts").replaceChildren(
+    ...texts.map((text) => {
+      const item = document.createElement("li");
+      item.textContent = text;
+      return item;
+    }),
+  );
 }
 
 function panelNote() {
   if (historyFailed) return "Could not load the latest history. Trying again.";
   if (!history) return "Loading";
-  if (history.min === null) return "No heart rate in the last 10 minutes.";
-  return "A gap in the line means no reading.";
+  if (history.points.length === 0) return "No readings in the last 10 minutes.";
+  return "Grey is poor signal and not counted above. A gap means no reading.";
 }
 
 byId("panel-close").onclick = closePanel;

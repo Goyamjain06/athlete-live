@@ -32,12 +32,21 @@ int positive_env(const char* name, const std::string& fallback) {
     return std::stoi(text);
 }
 
-Effort effort_env() {
-    const std::string text = env("EFFORT", "steady");
-    if (text == "resting") return Effort::Resting;
-    if (text == "steady") return Effort::Steady;
-    if (text == "intervals") return Effort::Intervals;
-    throw std::runtime_error("EFFORT must be resting, steady or intervals");
+Effort effort_from(const std::string& name) {
+    if (name == "resting") return Effort::Resting;
+    if (name == "steady") return Effort::Steady;
+    if (name == "intervals") return Effort::Intervals;
+    if (name == "overload") return Effort::Overload;
+    throw std::runtime_error("EFFORT must be resting, steady, intervals or overload");
+}
+
+// "network" is not a sensor fault. The uploader simulates it.
+SensorFault sensor_fault_from(const std::string& name) {
+    if (name == "none" || name == "network") return SensorFault::None;
+    if (name == "contact") return SensorFault::Contact;
+    if (name == "spike") return SensorFault::Spike;
+    if (name == "motion") return SensorFault::Motion;
+    throw std::runtime_error("FAULT must be none, contact, spike, motion or network");
 }
 
 void sample_loop(Queue& queue, Simulator& sensor, milliseconds interval, StopSignal& stop) {
@@ -87,11 +96,8 @@ void run() {
     const milliseconds interval(positive_env("SAMPLE_INTERVAL_MS", "1000"));
 
     const std::string fault = env("FAULT", "none");
-    if (fault != "none" && fault != "contact" && fault != "network") {
-        throw std::runtime_error("FAULT must be none, contact or network");
-    }
     config.simulate_outages = fault == "network";
-    Simulator sensor(effort_env(), fault == "contact");
+    Simulator sensor(effort_from(env("EFFORT", "steady")), sensor_fault_from(fault));
 
     Queue queue(env("QUEUE_PATH", "queue.db"));
 

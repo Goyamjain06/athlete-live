@@ -71,6 +71,7 @@ services:
       ATHLETE_ID: 3
       QUEUE_PATH: /data/sim-3.db
       EFFORT: steady
+      FAULT: motion
 
   device-4:
     <<: *device
@@ -143,6 +144,7 @@ services:
       ATHLETE_ID: 10
       QUEUE_PATH: /data/sim-10.db
       EFFORT: steady
+      FAULT: spike
 
   device-11:
     <<: *device
@@ -152,7 +154,7 @@ services:
       DEVICE_ID: sim-11
       ATHLETE_ID: 11
       QUEUE_PATH: /data/sim-11.db
-      EFFORT: intervals
+      EFFORT: overload
 
   device-12:
     <<: *device

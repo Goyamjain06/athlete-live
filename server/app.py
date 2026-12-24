@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import AwareDatetime, BaseModel, Field
 
+from alerts import apply_rules
 from history import load_history
 from live import LiveState, Reading, load_live_state
 
@@ -99,28 +100,33 @@ async def ingest(batch: Batch, request: Request):
             # The transaction commits when this block exits, so the 200 below is
             # only ever sent for data that is already durable.
             async with conn.transaction():
-                name = await claim_session(conn, batch)
+                session = await claim_session(conn, batch)
                 inserted = await insert_samples(conn, batch)
-    request.app.state.live.add(
-        [
+                if inserted:
+                    outcome = await apply_rules(
+                        conn, batch.device_id, batch.session_id, session["rule_state"], inserted
+                    )
+    if inserted:
+        readings = [
             Reading(
                 athlete_id=batch.athlete_id,
-                name=name,
+                name=session["name"],
                 simulated=batch.simulated,
                 device_id=batch.device_id,
                 session_id=batch.session_id,
+                verdict=outcome.verdicts[row["seq"]],
                 **row,
             )
             for row in inserted
         ]
-    )
+        request.app.state.live.add(readings, outcome.state.alert.active)
     return {"inserted": len(inserted), "duplicates": len(batch.samples) - len(inserted)}
 
 
 @app.get("/athletes/{athlete_id}/history")
 async def history(athlete_id: AthleteId, request: Request):
     with unavailable_as_503():
-        found = await load_history(request.app.state.pool, athlete_id)
+        found = await load_history(request.app.state.pool, request.app.state.live, athlete_id)
     if found is None:
         raise HTTPException(404, f"unknown athlete_id {athlete_id}")
     return found
@@ -153,8 +159,8 @@ async def watch(ws: WebSocket):
         return
 
 
-async def claim_session(conn: asyncpg.Connection, batch: Batch) -> str:
-    """Returns the athlete's name."""
+async def claim_session(conn: asyncpg.Connection, batch: Batch) -> asyncpg.Record:
+    """Creates the session if needed and locks it until the transaction ends."""
     try:
         await conn.execute(
             """
@@ -169,9 +175,10 @@ async def claim_session(conn: asyncpg.Connection, batch: Batch) -> str:
 
     session = await conn.fetchrow(
         """
-        SELECT athlete_id, simulated, name
+        SELECT athlete_id, simulated, name, rule_state
         FROM sessions JOIN athletes USING (athlete_id)
         WHERE device_id = $1 AND session_id = $2
+        FOR UPDATE OF sessions
         """,
         batch.device_id, batch.session_id,
     )
@@ -179,7 +186,7 @@ async def claim_session(conn: asyncpg.Connection, batch: Batch) -> str:
         raise HTTPException(409, "session already belongs to a different athlete")
     if session["simulated"] != batch.simulated:
         raise HTTPException(409, "session already has a different simulated flag")
-    return session["name"]
+    return session
 
 
 async def insert_samples(conn: asyncpg.Connection, batch: Batch) -> list[asyncpg.Record]:

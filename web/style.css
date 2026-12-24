@@ -5,14 +5,16 @@
   --line: #2b3338;
   --text: #f2f4f3;
   --muted: #98a4aa;
-  /* Only ever means "live now" or "selected". Red is kept for Stage 4 alerts. */
+  /* Only ever means "live now" or "selected". */
   --accent: #ffd23c;
+  /* Only ever means an alert that is active now. */
+  --alert: #d3222b;
 
   /* Twelve rows fill a laptop screen: its height minus header, column names
      and footer. */
   --row-height: clamp(42px, calc((100dvh - 134px) / 12), 76px);
   --row-columns:
-    minmax(156px, 1.1fr) 128px minmax(120px, 4fr) 62px minmax(80px, 0.8fr) 96px 78px;
+    minmax(156px, 1.1fr) 128px minmax(80px, 4fr) 62px 156px 96px 78px;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -45,11 +47,13 @@ header {
 }
 
 h1 { font-size: 18px; }
-#counts { display: flex; gap: 24px; color: var(--muted); }
+#counts { display: flex; align-items: baseline; gap: 24px; color: var(--muted); }
 #counts b { font-size: 30px; line-height: 1; color: var(--text); }
 #sorting { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-left: auto; cursor: pointer; }
 #sorting input { width: 20px; height: 20px; accent-color: var(--accent); }
 #connection { font-weight: 700; }
+#alerts.active { padding: 4px 10px; border-radius: 4px; background: var(--alert); color: #ffffff; }
+#alerts.active b { color: #ffffff; }
 
 /* The whole strip inverts, which is visible from a distance without using red. */
 .disconnected header { background: var(--text); }
@@ -106,8 +110,16 @@ main { display: flex; }
 .status { font-weight: 700; }
 .motion, .age { white-space: nowrap; }
 
-/* Not to be trusted as current. The status word always says why. */
-.row.old .name, .row.old .bpm, .row.old .motion, .row.old .age { color: var(--muted); font-weight: 400; }
+.flags { line-height: 1.2; }
+.flags > :empty { display: none; }
+.alert, .reason { display: block; width: fit-content; font-size: 14px; white-space: nowrap; }
+.alert { font-weight: 700; }
+.row.alerting { box-shadow: inset 8px 0 var(--alert); }
+.row.alerting .alert { padding: 1px 8px; border-radius: 3px; background: var(--alert); color: #ffffff; font-size: 16px; }
+
+/* Not current, or measured badly. The status word always says why. */
+.row.old .name, .row.old .motion, .row.old .age { color: var(--muted); font-weight: 400; }
+.row.untrusted .bpm { color: var(--muted); font-weight: 400; }
 
 #panel {
   position: sticky;
@@ -124,6 +136,7 @@ main { display: flex; }
 #panel h3 { margin: 24px 0 8px; font-size: 16px; }
 #panel-close { min-height: 44px; padding: 0 16px; background: none; border: 1px solid var(--muted); border-radius: 4px; cursor: pointer; }
 #panel-simulated, #panel-note { color: var(--muted); }
+#panel-alerts li { padding: 6px 0; border-top: 1px solid var(--line); }
 #panel-now { margin-top: 12px; font-size: 18px; }
 #panel dl { display: flex; margin-top: 20px; }
 #panel dl div { flex: 1; }
@@ -145,7 +158,8 @@ footer { padding: 7px 20px; border-top: 1px solid var(--line); color: var(--mute
 @media (max-width: 760px) {
   :root { --row-height: 52px; }
   header { gap: 0 16px; padding: 8px 16px; }
-  #counts { order: 1; width: 100%; justify-content: space-between; gap: 8px; font-size: 14px; }
+  #counts { order: 1; width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 8px; font-size: 14px; }
+  #alerts.active { padding: 0 6px; margin-left: -6px; }
   #counts b { font-size: 24px; }
   #link { margin-left: auto; }
   #sorting { order: 2; margin-left: 0; }
@@ -166,7 +180,8 @@ footer { padding: 7px 20px; border-top: 1px solid var(--line); color: var(--mute
   .status { grid-area: status; }
   .age { grid-area: age; }
   .motion { grid-area: motion; text-align: left; }
-  .flags { grid-area: flags; }
+  .flags { grid-area: flags; display: flex; align-items: center; gap: 10px; }
+  .flags > :not(:empty) { margin-top: 6px; }
   .trace { grid-area: trace; height: 40px; margin-top: 6px; }
 
   #panel { top: 0; z-index: 3; width: 100%; height: 100dvh; }

@@ -5,7 +5,7 @@ import re
 import pytest
 from playwright.async_api import async_playwright, expect
 
-from batches import ago, batch_from
+from batches import ago, batch_from, recording
 
 pytestmark = pytest.mark.anyio
 
@@ -32,7 +32,7 @@ async def test_reading_goes_from_live_to_stale_with_its_age(page, empty_server, 
         await expect(row.locator(".status")).to_have_text("Stale", timeout=13000)
         await expect(row.locator(".age")).to_have_text(re.compile(r"^1\d s ago"))
     await expect(page.locator("#counts")).to_have_text(
-        re.compile(r"0 live\s+2 stale\s+0 no reading\s+2 athletes")
+        re.compile(r"0 alerts\s+0 live\s+0 poor\s+0 no reading\s+2 stale\s+2 athletes")
     )
 
 
@@ -159,3 +159,55 @@ async def test_twelve_rows_fit_a_laptop_and_a_phone_never_scrolls_sideways(
     assert (await page.evaluate(overflow))[0] == 0
     await page.locator(".row").first.click()
     assert (await page.evaluate(overflow))[0] == 0
+
+
+RED = "rgb(211, 34, 43)"
+
+
+async def test_active_alert_is_red_and_counted(page, empty_server, client):
+    await client.post("/ingest", json=recording(1, ago(40), [190] * 41))
+    await client.post("/ingest", json=recording(2, ago(2), [120, 121, 122]))
+    await page.goto(empty_server.url)
+    rows = page.locator(".row")
+    await expect(rows.nth(0).locator(".alert")).to_have_text(re.compile(r"^ALERT 4\d s$"))
+    await expect(rows.nth(0).locator(".alert")).to_have_css("background-color", RED)
+    await expect(rows.nth(1).locator(".alert")).to_be_empty()
+    await expect(page.locator("#alerts")).to_have_text("1 alert")
+    await expect(page.locator("#alerts")).to_have_css("background-color", RED)
+
+
+async def test_stale_athlete_in_an_alert_shows_last_known(page, empty_server, client):
+    await client.post("/ingest", json=recording(1, ago(100), [190] * 41))
+    await page.goto(empty_server.url)
+    alert = page.locator(".row .alert")
+    await expect(alert).to_have_text("Last known: alert")
+    await expect(alert).not_to_have_css("background-color", RED)
+    await expect(page.locator(".row .status")).to_have_text("Stale")
+    await expect(page.locator("#alerts")).to_have_text("0 alerts")
+    await page.locator(".row").click()
+    await expect(page.locator("#panel-alerts li")).to_have_text(
+        re.compile("^Started 1 min ago, last known: alert$")
+    )
+
+
+async def test_poor_and_lost_readings_are_muted_and_say_why(page, empty_server, client):
+    await client.post("/ingest", json=recording(1, ago(2), [120, 121, 190]))
+    await client.post("/ingest", json=recording(2, ago(8), [120] + [None] * 8))
+    await client.post("/ingest", json=recording(3, ago(2), [120, 121, 122]))
+    await page.goto(empty_server.url)
+    rows = page.locator(".row")
+    await expect(rows.nth(0).locator(".status")).to_have_text("Poor")
+    await expect(rows.nth(0).locator(".reason")).to_have_text("Sudden jump")
+    await expect(rows.nth(1).locator(".status")).to_have_text("Signal lost")
+    await expect(rows.nth(1).locator(".reason")).to_have_text("No heart rate")
+    await expect(rows.nth(2).locator(".status")).to_have_text("Live")
+    muted, trusted = "rgb(152, 164, 170)", "rgb(242, 244, 243)"
+    await expect(rows.nth(0).locator(".bpm")).to_have_css("color", muted)
+    await expect(rows.nth(2).locator(".bpm")).to_have_css("color", trusted)
+
+
+async def test_past_alerts_are_listed_in_the_panel(page, empty_server, client):
+    await client.post("/ingest", json=recording(1, ago(150), [190] * 45 + [160] * 105))
+    await page.goto(empty_server.url)
+    await page.locator(".row").click()
+    await expect(page.locator("#panel-alerts li")).to_have_text("Started 2 min ago, lasted 45 s")

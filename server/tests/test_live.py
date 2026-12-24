@@ -88,7 +88,7 @@ async def test_live_state_survives_a_server_restart(empty_server, client):
 
     for athlete in (*before.values(), *after.values()):
         athlete["age_s"] = round(athlete["age_s"], -1)
-        athlete["trace"] = sorted([round(age, -1), bpm] for age, bpm in athlete["trace"])
+        athlete["trace"] = sorted([round(age, -1), *rest] for age, *rest in athlete["trace"])
     assert after == before
     assert after[1]["heart_rate"] == 150
 
@@ -123,11 +123,11 @@ async def test_trace_has_the_last_60_seconds_then_only_new_points(empty_server, 
     await upload(client, 1, [2], ago(20), heart_rate=None)
     async with viewer(empty_server) as ws:
         first = (await receive(ws))["athletes"][0]["trace"]
-        assert [(round(age), bpm) for age, bpm in first] == [(40, 90), (20, None)]
+        assert [(round(age), bpm) for age, bpm, _ in first] == [(40, 90), (20, None)]
 
         await upload(client, 1, [3], ago(0), heart_rate=100)
         change = (await receive(ws))["athletes"][0]["trace"]
-        assert [bpm for _, bpm in change] == [100]
+        assert [bpm for _, bpm, _ in change] == [100]
 
 
 async def test_late_upload_fills_the_trace_but_not_the_reading(empty_server, client):
@@ -137,7 +137,7 @@ async def test_late_upload_fills_the_trace_but_not_the_reading(empty_server, cli
         await upload(client, 1, [3], ago(30), heart_rate=90)
         change = (await receive(ws))["athletes"][0]
     assert change["heart_rate"] == 150
-    assert [bpm for _, bpm in change["trace"]] == [90]
+    assert [bpm for _, bpm, _ in change["trace"]] == [90]
 
 
 async def test_history_covers_ten_minutes_and_ignores_missing_readings(empty_server, client):
@@ -147,13 +147,15 @@ async def test_history_covers_ten_minutes_and_ignores_missing_readings(empty_ser
     await upload(client, 1, [1], ago(10), heart_rate=131, session=2)
 
     history = (await client.get("/athletes/1/history")).json()
-    assert [bpm for _, bpm in history["points"]] == [100, None, 131]
+    assert [bpm for _, bpm, _ in history["points"]] == [100, None, 131]
     assert (history["min"], history["max"], history["average"]) == (100, 131, 116)
 
 
 async def test_history_without_readings_or_athlete(empty_server, client):
     empty = await client.get("/athletes/2/history")
-    assert empty.json() == {"points": [], "min": None, "max": None, "average": None}
+    assert empty.json() == {
+        "points": [], "min": None, "max": None, "average": None, "alerts": []
+    }
     assert (await client.get("/athletes/9999/history")).status_code == 404
     assert (await client.get(f"/athletes/{2**31}/history")).status_code == 422
 

@@ -12,9 +12,11 @@
   <header>
     <h1>athlete-live</h1>
     <ul id="counts">
+      <li id="alerts"><b id="alert-count">0</b> <span id="alert-label">alerts</span></li>
       <li><b id="live-count">0</b> live</li>
-      <li><b id="stale-count">0</b> stale</li>
+      <li><b id="poor-count">0</b> poor</li>
       <li><b id="missing-count">0</b> no reading</li>
+      <li><b id="stale-count">0</b> stale</li>
       <li><b id="total-count">0</b> <span id="total-label">athletes</span></li>
     </ul>
     <label id="sorting"><input type="checkbox" id="problems-first"> Problems first</label>
@@ -28,7 +30,7 @@
         <span class="number">Heart rate</span>
         <span>Last 60 s, 40 to 200 bpm</span>
         <span class="number">Motion</span>
-        <span></span>
+        <span>Alert and signal</span>
         <span>Status</span>
         <span class="number">Age</span>
       </div>
@@ -43,6 +45,7 @@
       </div>
       <p id="panel-simulated">Simulated</p>
       <p id="panel-now"></p>
+      <p id="panel-reason"></p>
       <dl>
         <div><dt>Min</dt><dd id="panel-min">--</dd></div>
         <div><dt>Average</dt><dd id="panel-average">--</dd></div>
@@ -51,6 +54,8 @@
       <h3>Heart rate, last 10 minutes</h3>
       <canvas id="panel-chart" role="img" aria-label="Heart rate over the last 10 minutes"></canvas>
       <p id="panel-note"></p>
+      <h3>Alerts, latest 10</h3>
+      <ul id="panel-alerts"></ul>
     </aside>
   </main>
 
@@ -65,8 +70,10 @@
       <span class="heart-rate"><span class="bpm"></span> <span class="unit">bpm</span></span>
       <canvas class="trace" aria-hidden="true"></canvas>
       <span class="motion"></span>
-      <!-- Stage 4 puts signal quality and alerts here. -->
-      <span class="flags"></span>
+      <span class="flags">
+        <span class="alert"></span>
+        <span class="reason"></span>
+      </span>
       <span class="status"></span>
       <span class="age"></span>
     </li>
