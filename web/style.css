@@ -1,76 +1,175 @@
 :root {
-  --page: #f3f5f4;
-  --card: #ffffff;
-  --text: #17211d;
-  --muted: #5a6762;
-  --live: #0b6b4a;
-  --stale: #8a4b00;
-  --lost: #a3231f;
+  color-scheme: dark;
+  --page: #0d1012;
+  --raised: #191f23;
+  --line: #2b3338;
+  --text: #f2f4f3;
+  --muted: #98a4aa;
+  /* Only ever means "live now" or "selected". Red is kept for Stage 4 alerts. */
+  --accent: #ffd23c;
+
+  /* Twelve rows fill a laptop screen: its height minus header, column names
+     and footer. */
+  --row-height: clamp(42px, calc((100dvh - 134px) / 12), 76px);
+  --row-columns:
+    minmax(156px, 1.1fr) 128px minmax(120px, 4fr) 62px minmax(80px, 0.8fr) 96px 78px;
 }
 
-* { box-sizing: border-box; margin: 0; }
-
-/* Any display rule below would otherwise override the hidden attribute. */
+* { box-sizing: border-box; margin: 0; padding: 0; }
 [hidden] { display: none !important; }
 
 body {
   background: var(--page);
   color: var(--text);
-  font: 16px/1.4 system-ui, sans-serif;
+  font: 16px/1.3 system-ui, sans-serif;
+  /* Every digit gets the same width, so numbers do not shift as they change. */
+  font-variant-numeric: tabular-nums;
 }
 
-/* Stays visible while scrolling, so a lost connection is never off screen. */
+ul { list-style: none; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+
 header {
   position: sticky;
   top: 0;
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 16px;
-  padding: 12px 16px;
-  background: var(--card);
-  border-bottom: 1px solid #d5dcd9;
+  gap: 4px 28px;
+  min-height: 64px;
+  padding: 8px 20px;
+  background: var(--page);
+  border-bottom: 2px solid var(--text);
 }
 
 h1 { font-size: 18px; }
-#summary { color: var(--muted); }
-#connection { margin-left: auto; font-weight: 600; color: var(--live); }
+#counts { display: flex; gap: 24px; color: var(--muted); }
+#counts b { font-size: 30px; line-height: 1; color: var(--text); }
+#sorting { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-left: auto; cursor: pointer; }
+#sorting input { width: 20px; height: 20px; accent-color: var(--accent); }
+#connection { font-weight: 700; }
 
-.disconnected header { background: var(--lost); }
-.disconnected h1,
-.disconnected #summary,
-.disconnected #connection { color: #ffffff; }
+/* The whole strip inverts, which is visible from a distance without using red. */
+.disconnected header { background: var(--text); }
+.disconnected header, .disconnected #counts, .disconnected #counts b { color: var(--page); }
 
-main { padding: 16px; }
+main { display: flex; }
+#board { flex: 1; min-width: 0; }
+#empty { padding: 40px 20px; font-size: 20px; }
 
-#athletes {
+.columns, .row {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 12px;
-  padding: 0;
-  list-style: none;
+  grid-template-columns: var(--row-columns);
+  align-items: center;
+  column-gap: 14px;
+  padding: 0 20px;
 }
 
-.card {
-  padding: 12px;
-  background: var(--card);
-  border: 1px solid #d5dcd9;
-  border-top: 4px solid var(--live);
-  border-radius: 6px;
+.columns { height: 32px; color: var(--muted); font-size: 14px; white-space: nowrap; }
+.number, .motion, .age { text-align: right; }
+
+.row {
+  position: relative;
+  height: var(--row-height);
+  border-top: 1px solid var(--line);
+  box-shadow: inset 4px 0 transparent;
+}
+.row:hover { background: var(--raised); }
+.row.selected { background: var(--raised); box-shadow: inset 4px 0 var(--accent); }
+
+.who { min-width: 0; line-height: 1.15; }
+.name {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  background: none;
+  border: 0;
+  font-size: 18px;
+  font-weight: 600;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+/* Stretches the button over its row: the whole row is clickable, and the
+   keyboard works because it is still an ordinary button. */
+.name::after { content: ""; position: absolute; inset: 0; }
+.name:focus-visible { outline: none; }
+.name:focus-visible::after { outline: 3px solid var(--accent); outline-offset: -3px; }
+
+.simulated, .unit { color: var(--muted); font-size: 14px; }
+.heart-rate { text-align: right; white-space: nowrap; }
+.bpm { font-size: calc(var(--row-height) * 0.7); font-weight: 700; line-height: 1; }
+.trace { width: 100%; height: calc(var(--row-height) - 10px); }
+.status { font-weight: 700; }
+.motion, .age { white-space: nowrap; }
+
+/* Not to be trusted as current. The status word always says why. */
+.row.old .name, .row.old .bpm, .row.old .motion, .row.old .age { color: var(--muted); font-weight: 400; }
+
+#panel {
+  position: sticky;
+  top: 64px;
+  align-self: flex-start;
+  width: 400px;
+  height: calc(100dvh - 100px);
+  padding: 16px 20px;
+  overflow-y: auto;
+  background: var(--raised);
+}
+#panel-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+#panel h2 { font-size: 24px; overflow-wrap: anywhere; }
+#panel h3 { margin: 24px 0 8px; font-size: 16px; }
+#panel-close { min-height: 44px; padding: 0 16px; background: none; border: 1px solid var(--muted); border-radius: 4px; cursor: pointer; }
+#panel-simulated, #panel-note { color: var(--muted); }
+#panel-now { margin-top: 12px; font-size: 18px; }
+#panel dl { display: flex; margin-top: 20px; }
+#panel dl div { flex: 1; }
+#panel dt { color: var(--muted); }
+#panel dd { font-size: 36px; font-weight: 700; line-height: 1.1; }
+#panel-chart { width: 100%; height: 240px; }
+
+footer { padding: 7px 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  #panel { animation: panel-in 140ms ease-out; }
+  @keyframes panel-in { from { opacity: 0; } }
 }
 
-.name { font-size: 15px; overflow-wrap: anywhere; }
-.bpm { font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.unit, .motion, .simulated { color: var(--muted); font-size: 14px; }
-.status { font-weight: 600; color: var(--live); }
-.simulated { margin-top: 6px; }
+@media (max-width: 1100px) {
+  #panel { position: fixed; right: 0; height: calc(100dvh - 64px); }
+}
 
-.card.stale, .card.no-reading { border-top-color: var(--stale); }
-.stale .status, .no-reading .status { color: var(--stale); }
-.stale .bpm { color: var(--muted); font-weight: 400; }
+@media (max-width: 760px) {
+  :root { --row-height: 52px; }
+  header { gap: 0 16px; padding: 8px 16px; }
+  #counts { order: 1; width: 100%; justify-content: space-between; gap: 8px; font-size: 14px; }
+  #counts b { font-size: 24px; }
+  #link { margin-left: auto; }
+  #sorting { order: 2; margin-left: 0; }
 
-.disconnected .card { border-top-color: var(--lost); }
-.disconnected .bpm { color: var(--muted); font-weight: 400; }
-.disconnected .status { color: var(--lost); }
+  .columns { display: none; }
+  .row {
+    grid-template-columns: auto auto 1fr auto;
+    grid-template-areas:
+      "who    who who    rate"
+      "status age motion rate"
+      "flags  flags flags flags"
+      "trace  trace trace trace";
+    height: auto;
+    padding: 10px 16px;
+  }
+  .who { grid-area: who; display: flex; align-items: baseline; gap: 8px; }
+  .heart-rate { grid-area: rate; }
+  .status { grid-area: status; }
+  .age { grid-area: age; }
+  .motion { grid-area: motion; text-align: left; }
+  .flags { grid-area: flags; }
+  .trace { grid-area: trace; height: 40px; margin-top: 6px; }
 
-footer { padding: 0 16px 16px; color: var(--muted); font-size: 14px; }
+  #panel { top: 0; z-index: 3; width: 100%; height: 100dvh; }
+  /* Covered by the panel, so the Tab key must not reach it. Its scroll position survives. */
+  .panel-open #board, .panel-open header, .panel-open footer { visibility: hidden; }
+}

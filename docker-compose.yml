@@ -1,3 +1,13 @@
+x-device: &device
+  image: athlete-live-device
+  build: device
+  volumes:
+    - queue:/data
+  restart: unless-stopped
+
+x-device-environment: &device-environment
+  SERVER_URL: http://server:8000/ingest
+
 services:
   db:
     image: postgres:17-alpine
@@ -34,15 +44,125 @@ services:
     restart: unless-stopped
 
   device:
-    build: device
+    <<: *device
     environment:
-      SERVER_URL: http://server:8000/ingest
+      <<: *device-environment
       DEVICE_ID: sim-1
       ATHLETE_ID: 1
       QUEUE_PATH: /data/queue.db
-    volumes:
-      - queue:/data
-    restart: unless-stopped
+
+  # docker compose --profile demo up: eleven more athletes, twelve in total.
+  device-2:
+    <<: *device
+    profiles: [demo]
+    environment:
+      <<: *device-environment
+      DEVICE_ID: sim-2
+      ATHLETE_ID: 2
+      QUEUE_PATH: /data/sim-2.db
+      EFFORT: intervals
+
+  device-3:
+    <<: *device
+    profiles: [demo]
+    environment:
+      <<: *device-environment
+      DEVICE_ID: sim-3
+      ATHLETE_ID: 3
+      QUEUE_PATH: /data/sim-3.db
+      EFFORT: steady
+
+  device-4:
+    <<: *device
+    profiles: [demo]
+    environment:
+      <<: *device-environment
+      DEVICE_ID: sim-4
+      ATHLETE_ID: 4
+      QUEUE_PATH: /data/sim-4.db
+      EFFORT: resting
+
+  device-5:
+    <<: *device
+    profiles: [demo]
+    environment:
+      <<: *device-environment
+      DEVICE_ID: sim-5
+      ATHLETE_ID: 5
+      QUEUE_PATH: /data/sim-5.db
+      EFFORT: intervals
+
+  device-6:
+    <<: *device
+    profiles: [demo]
+    environment:
+      <<: *device-environment
+      DEVICE_ID: sim-6
+      ATHLETE_ID: 6
+      QUEUE_PATH: /data/sim-6.db
+      EFFORT: steady
+      FAULT: contact
+
+  device-7:
+    <<: *device
+    profiles: [demo]
+    environment:
+      <<: *device-environment
+      DEVICE_ID: sim-7
+      ATHLETE_ID: 7
+      QUEUE_PATH: /data/sim-7.db
+      EFFORT: resting
+
+  device-8:
+    <<: *device
+    profiles: [demo]
+    environment:
+      <<: *device-environment
+      DEVICE_ID: sim-8
+      ATHLETE_ID: 8
+      QUEUE_PATH: /data/sim-8.db
+      EFFORT: intervals
+
+  device-9:
+    <<: *device
+    profiles: [demo]
+    environment:
+      <<: *device-environment
+      DEVICE_ID: sim-9
+      ATHLETE_ID: 9
+      QUEUE_PATH: /data/sim-9.db
+      EFFORT: steady
+      FAULT: network
+
+  device-10:
+    <<: *device
+    profiles: [demo]
+    environment:
+      <<: *device-environment
+      DEVICE_ID: sim-10
+      ATHLETE_ID: 10
+      QUEUE_PATH: /data/sim-10.db
+      EFFORT: steady
+
+  device-11:
+    <<: *device
+    profiles: [demo]
+    environment:
+      <<: *device-environment
+      DEVICE_ID: sim-11
+      ATHLETE_ID: 11
+      QUEUE_PATH: /data/sim-11.db
+      EFFORT: intervals
+
+  device-12:
+    <<: *device
+    profiles: [demo]
+    environment:
+      <<: *device-environment
+      DEVICE_ID: sim-12
+      ATHLETE_ID: 12
+      QUEUE_PATH: /data/sim-12.db
+      EFFORT: resting
 
 volumes:
   pgdata:

@@ -16,6 +16,8 @@ namespace {
 
 constexpr milliseconds kMaxBackoff{30000};
 constexpr milliseconds kIdleWait{200};
+constexpr milliseconds kOutageCycle{180000};
+constexpr milliseconds kOutageLength{40000};
 
 std::string iso_utc(std::int64_t ts_ms) {
     const std::time_t seconds = ts_ms / 1000;
@@ -115,14 +117,27 @@ milliseconds backoff(milliseconds base, int failures, std::mt19937& random) {
     return milliseconds(delay(random));
 }
 
+bool in_simulated_outage(milliseconds since_start) {
+    return since_start % kOutageCycle >= kOutageCycle - kOutageLength;
+}
+
 void upload_loop(Queue& queue, const UploadConfig& config, StopSignal& stop) {
     HttpClient http(config.url);
     std::mt19937 random{std::random_device{}()};
     int failures = 0;
     int queue_errors = 0;
     milliseconds wait{0};
+    const auto started = std::chrono::steady_clock::now();
 
     while (!stop.wait_for(wait)) {
+        // Sampling goes on, so the queue fills and catches up later as it would
+        // for an athlete who runs out of range.
+        const auto running = std::chrono::steady_clock::now() - started;
+        if (config.simulate_outages &&
+            in_simulated_outage(std::chrono::duration_cast<milliseconds>(running))) {
+            wait = kIdleWait;
+            continue;
+        }
         try {
             const std::vector<Sample> batch = queue.peek(kMaxBatch);
             if (batch.empty()) {

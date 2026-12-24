@@ -34,7 +34,13 @@ int main() {
         CHECK(late >= milliseconds(15000) && late <= milliseconds(30000));
     }
 
-    const UploadConfig config{"", "dev-1", 7, milliseconds(1)};
+    CHECK(!in_simulated_outage(milliseconds(0)));
+    CHECK(!in_simulated_outage(milliseconds(139999)));
+    CHECK(in_simulated_outage(milliseconds(140000)));
+    CHECK(in_simulated_outage(milliseconds(179999)));
+    CHECK(!in_simulated_outage(milliseconds(180000)));
+
+    const UploadConfig config{"", "dev-1", 7, milliseconds(1), false};
     const std::vector<Sample> batch = {{3, 1767261600005, 71.6, 1.5}, {4, 1767261601000, {}, {}}};
     CHECK(to_json(config, "abc", batch) ==
           R"({"device_id":"dev-1","session_id":"abc","athlete_id":7,"simulated":true,"samples":[)"

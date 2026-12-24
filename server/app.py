@@ -1,6 +1,7 @@
 import asyncio
 import os
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated
 from uuid import UUID
@@ -12,6 +13,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import AwareDatetime, BaseModel, Field
 
+from history import load_history
 from live import LiveState, Reading, load_live_state
 
 WEB_DIR = Path(__file__).parents[1] / "web"
@@ -43,10 +45,27 @@ DATABASE_UNAVAILABLE = (
 )
 
 
+@contextmanager
+def unavailable_as_503():
+    try:
+        yield
+    except DATABASE_UNAVAILABLE:
+        raise HTTPException(503, "database unavailable, retry later")
+    except asyncpg.InterfaceError as error:
+        # If the connection dies mid-transaction, the rollback fails as well and
+        # hides the real cause. Any other InterfaceError is a bug in our code.
+        if isinstance(error.__context__, DATABASE_UNAVAILABLE):
+            raise HTTPException(503, "database unavailable, retry later")
+        raise
+
+
+AthleteId = Annotated[int, Field(ge=1, le=2**31 - 1)]
+
+
 class Batch(BaseModel):
     device_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
     session_id: UUID
-    athlete_id: int = Field(ge=1, le=2**31 - 1)
+    athlete_id: AthleteId
     simulated: bool
     samples: list[Sample] = Field(min_length=1, max_length=500)
 
@@ -75,34 +94,36 @@ async def reject_invalid_batch(request: Request, error: RequestValidationError):
 
 @app.post("/ingest")
 async def ingest(batch: Batch, request: Request):
-    try:
+    with unavailable_as_503():
         async with request.app.state.pool.acquire() as conn:
             # The transaction commits when this block exits, so the 200 below is
             # only ever sent for data that is already durable.
             async with conn.transaction():
                 name = await claim_session(conn, batch)
                 inserted = await insert_samples(conn, batch)
-    except DATABASE_UNAVAILABLE:
-        raise database_unavailable()
-    except asyncpg.InterfaceError as error:
-        # If the connection dies mid-transaction, the rollback fails as well and
-        # hides the real cause. Any other InterfaceError is a bug in our code.
-        if isinstance(error.__context__, DATABASE_UNAVAILABLE):
-            raise database_unavailable()
-        raise
-    if inserted:
-        newest = max(inserted, key=lambda row: row["seq"])
-        request.app.state.live.update(
+    request.app.state.live.add(
+        [
             Reading(
                 athlete_id=batch.athlete_id,
                 name=name,
                 simulated=batch.simulated,
                 device_id=batch.device_id,
                 session_id=batch.session_id,
-                **newest,
+                **row,
             )
-        )
+            for row in inserted
+        ]
+    )
     return {"inserted": len(inserted), "duplicates": len(batch.samples) - len(inserted)}
+
+
+@app.get("/athletes/{athlete_id}/history")
+async def history(athlete_id: AthleteId, request: Request):
+    with unavailable_as_503():
+        found = await load_history(request.app.state.pool, athlete_id)
+    if found is None:
+        raise HTTPException(404, f"unknown athlete_id {athlete_id}")
+    return found
 
 
 @app.websocket("/ws")
@@ -130,10 +151,6 @@ async def watch(ws: WebSocket):
     except (WebSocketDisconnect, TimeoutError):
         # Closed, or too slow. Returning closes the socket and the page reconnects.
         return
-
-
-def database_unavailable() -> HTTPException:
-    return HTTPException(503, "database unavailable, retry later")
 
 
 async def claim_session(conn: asyncpg.Connection, batch: Batch) -> str:
@@ -168,8 +185,9 @@ async def claim_session(conn: asyncpg.Connection, batch: Batch) -> str:
 async def insert_samples(conn: asyncpg.Connection, batch: Batch) -> list[asyncpg.Record]:
     return await conn.fetch(
         """
-        INSERT INTO samples (device_id, session_id, seq, recorded_at, heart_rate, motion_g)
-        SELECT $1, $2, s.seq, s.recorded_at, s.heart_rate, s.motion_g
+        INSERT INTO samples
+            (device_id, session_id, received_at, seq, recorded_at, heart_rate, motion_g)
+        SELECT $1, $2, $7, s.seq, s.recorded_at, s.heart_rate, s.motion_g
         FROM unnest($3::bigint[], $4::timestamptz[], $5::smallint[], $6::real[])
              AS s(seq, recorded_at, heart_rate, motion_g)
         ON CONFLICT DO NOTHING
@@ -181,6 +199,8 @@ async def insert_samples(conn: asyncpg.Connection, batch: Batch) -> list[asyncpg
         [s.recorded_at for s in batch.samples],
         [s.heart_rate for s in batch.samples],
         [s.motion_g for s in batch.samples],
+        # Ages are computed with this clock. The database clock can disagree.
+        datetime.now(timezone.utc),
     )
 
 

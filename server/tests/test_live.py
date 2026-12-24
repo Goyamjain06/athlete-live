@@ -88,6 +88,7 @@ async def test_live_state_survives_a_server_restart(empty_server, client):
 
     for athlete in (*before.values(), *after.values()):
         athlete["age_s"] = round(athlete["age_s"], -1)
+        athlete["trace"] = sorted([round(age, -1), bpm] for age, bpm in athlete["trace"])
     assert after == before
     assert after[1]["heart_rate"] == 150
 
@@ -102,6 +103,59 @@ async def test_reading_from_a_fast_clock_still_ages(empty_server, client):
     assert (await snapshot(empty_server))[1]["age_s"] < 1
     await asyncio.sleep(1.5)
     assert 1.5 <= (await snapshot(empty_server))[1]["age_s"] < 3
+
+
+async def test_slow_database_clock_does_not_change_ages(empty_server, client, db):
+    # Docker's clock can fall behind the host's while a laptop sleeps.
+    await db.execute(
+        "ALTER TABLE samples ALTER received_at SET DEFAULT now() - interval '38 minutes'"
+    )
+    try:
+        await upload(client, 1, [0], ago(5))
+    finally:
+        await db.execute("ALTER TABLE samples ALTER received_at SET DEFAULT now()")
+    assert 5 <= (await snapshot(empty_server))[1]["age_s"] < 7
+
+
+async def test_trace_has_the_last_60_seconds_then_only_new_points(empty_server, client):
+    await upload(client, 1, [0], ago(90), heart_rate=80)
+    await upload(client, 1, [1], ago(40), heart_rate=90)
+    await upload(client, 1, [2], ago(20), heart_rate=None)
+    async with viewer(empty_server) as ws:
+        first = (await receive(ws))["athletes"][0]["trace"]
+        assert [(round(age), bpm) for age, bpm in first] == [(40, 90), (20, None)]
+
+        await upload(client, 1, [3], ago(0), heart_rate=100)
+        change = (await receive(ws))["athletes"][0]["trace"]
+        assert [bpm for _, bpm in change] == [100]
+
+
+async def test_late_upload_fills_the_trace_but_not_the_reading(empty_server, client):
+    await upload(client, 1, [10], ago(1), heart_rate=150)
+    async with viewer(empty_server) as ws:
+        await receive(ws)
+        await upload(client, 1, [3], ago(30), heart_rate=90)
+        change = (await receive(ws))["athletes"][0]
+    assert change["heart_rate"] == 150
+    assert [bpm for _, bpm in change["trace"]] == [90]
+
+
+async def test_history_covers_ten_minutes_and_ignores_missing_readings(empty_server, client):
+    await upload(client, 1, [0], ago(700), heart_rate=200)
+    await upload(client, 1, [1], ago(500), heart_rate=100, session=1)
+    await upload(client, 1, [0], ago(300), heart_rate=None, session=2)
+    await upload(client, 1, [1], ago(10), heart_rate=131, session=2)
+
+    history = (await client.get("/athletes/1/history")).json()
+    assert [bpm for _, bpm in history["points"]] == [100, None, 131]
+    assert (history["min"], history["max"], history["average"]) == (100, 131, 116)
+
+
+async def test_history_without_readings_or_athlete(empty_server, client):
+    empty = await client.get("/athletes/2/history")
+    assert empty.json() == {"points": [], "min": None, "max": None, "average": None}
+    assert (await client.get("/athletes/9999/history")).status_code == 404
+    assert (await client.get(f"/athletes/{2**31}/history")).status_code == 422
 
 
 async def test_slow_viewer_delays_nobody_and_is_dropped(empty_server, client, db):

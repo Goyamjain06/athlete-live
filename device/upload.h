@@ -16,6 +16,7 @@ struct UploadConfig {
     std::string device_id;
     int athlete_id;
     std::chrono::milliseconds backoff_base;
+    bool simulate_outages;
 };
 
 enum class Outcome { Delivered, Retry, Rejected };
@@ -28,6 +29,9 @@ std::string to_json(const UploadConfig& config, const std::string& session_id,
 
 std::chrono::milliseconds backoff(std::chrono::milliseconds base, int failures,
                                   std::mt19937& random);
+
+// Demo only: true for 40 seconds out of every 3 minutes.
+bool in_simulated_outage(std::chrono::milliseconds since_start);
 
 // Uploads until stop is requested.
 void upload_loop(Queue& queue, const UploadConfig& config, StopSignal& stop);

@@ -6,29 +6,69 @@
   <title>athlete-live</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
-  <script src="dashboard.js" defer></script>
+  <script src="dashboard.js" type="module"></script>
 </head>
 <body>
   <header>
     <h1>athlete-live</h1>
-    <p id="summary"></p>
-    <p id="connection" role="status">Connecting…</p>
+    <ul id="counts">
+      <li><b id="live-count">0</b> live</li>
+      <li><b id="stale-count">0</b> stale</li>
+      <li><b id="missing-count">0</b> no reading</li>
+      <li><b id="total-count">0</b> <span id="total-label">athletes</span></li>
+    </ul>
+    <label id="sorting"><input type="checkbox" id="problems-first"> Problems first</label>
+    <p id="link"><span id="connection" role="status">Connecting</span> <span id="retry"></span></p>
   </header>
 
   <main>
-    <p id="empty" hidden>No readings yet. Athletes appear here after their first upload.</p>
-    <ul id="athletes"></ul>
+    <div id="board">
+      <div class="columns" aria-hidden="true">
+        <span>Athlete</span>
+        <span class="number">Heart rate</span>
+        <span>Last 60 s, 40 to 200 bpm</span>
+        <span class="number">Motion</span>
+        <span></span>
+        <span>Status</span>
+        <span class="number">Age</span>
+      </div>
+      <p id="empty" hidden>No readings yet. Athletes appear here after their first upload.</p>
+      <ul id="rows"></ul>
+    </div>
+
+    <aside id="panel" aria-labelledby="panel-name" hidden>
+      <div id="panel-top">
+        <h2 id="panel-name"></h2>
+        <button type="button" id="panel-close">Close</button>
+      </div>
+      <p id="panel-simulated">Simulated</p>
+      <p id="panel-now"></p>
+      <dl>
+        <div><dt>Min</dt><dd id="panel-min">--</dd></div>
+        <div><dt>Average</dt><dd id="panel-average">--</dd></div>
+        <div><dt>Max</dt><dd id="panel-max">--</dd></div>
+      </dl>
+      <h3>Heart rate, last 10 minutes</h3>
+      <canvas id="panel-chart" role="img" aria-label="Heart rate over the last 10 minutes"></canvas>
+      <p id="panel-note"></p>
+    </aside>
   </main>
 
   <footer>Not a medical device. Do not use it for health decisions.</footer>
 
-  <template id="card">
-    <li class="card">
-      <h2 class="name"></h2>
-      <p class="heart-rate"><span class="bpm"></span> <span class="unit">bpm</span></p>
-      <p class="status"></p>
-      <p class="motion"></p>
-      <p class="simulated">Simulated</p>
+  <template id="row">
+    <li class="row">
+      <div class="who">
+        <button type="button" class="name"></button>
+        <span class="simulated">Simulated</span>
+      </div>
+      <span class="heart-rate"><span class="bpm"></span> <span class="unit">bpm</span></span>
+      <canvas class="trace" aria-hidden="true"></canvas>
+      <span class="motion"></span>
+      <!-- Stage 4 puts signal quality and alerts here. -->
+      <span class="flags"></span>
+      <span class="status"></span>
+      <span class="age"></span>
     </li>
   </template>
 </body>

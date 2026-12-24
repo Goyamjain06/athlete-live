@@ -32,8 +32,15 @@ int positive_env(const char* name, const std::string& fallback) {
     return std::stoi(text);
 }
 
-void sample_loop(Queue& queue, milliseconds interval, StopSignal& stop) {
-    Simulator sensor;
+Effort effort_env() {
+    const std::string text = env("EFFORT", "steady");
+    if (text == "resting") return Effort::Resting;
+    if (text == "steady") return Effort::Steady;
+    if (text == "intervals") return Effort::Intervals;
+    throw std::runtime_error("EFFORT must be resting, steady or intervals");
+}
+
+void sample_loop(Queue& queue, Simulator& sensor, milliseconds interval, StopSignal& stop) {
     int lost = 0;
     // Absolute deadlines: sleeping a fixed time after each write would drift.
     auto next = std::chrono::steady_clock::now();
@@ -79,6 +86,13 @@ void run() {
     config.backoff_base = milliseconds(positive_env("BACKOFF_BASE_MS", "1000"));
     const milliseconds interval(positive_env("SAMPLE_INTERVAL_MS", "1000"));
 
+    const std::string fault = env("FAULT", "none");
+    if (fault != "none" && fault != "contact" && fault != "network") {
+        throw std::runtime_error("FAULT must be none, contact or network");
+    }
+    config.simulate_outages = fault == "network";
+    Simulator sensor(effort_env(), fault == "contact");
+
     Queue queue(env("QUEUE_PATH", "queue.db"));
 
     // Blocked before any thread starts, so every thread inherits the mask and
@@ -90,7 +104,7 @@ void run() {
     pthread_sigmask(SIG_BLOCK, &shutdown_signals, nullptr);
 
     StopSignal stop;
-    std::thread sampler([&] { sample_loop(queue, interval, stop); });
+    std::thread sampler([&] { sample_loop(queue, sensor, interval, stop); });
     std::thread uploader([&] { upload_loop(queue, config, stop); });
     std::cerr << "device " << config.device_id << " session " << queue.session_id()
               << " started with " << queue.size() << " queued" << std::endl;
