@@ -43,6 +43,12 @@ Collected while building. The README has the most important ones.
   to 1.5 seconds apart, so it misses a jump across a longer gap.
 - The watch is found by its name. With two of the same model nearby, it could be either.
 
+## Replay demo
+
+- It shows the pages, not the server: no uploads, retries or database.
+- The same 10 minutes repeat. The session keeps growing across repeats, so its totals
+  count the same minutes again.
+
 ## Clocks
 
 - A device clock that runs behind always looks stale. The server cannot tell it

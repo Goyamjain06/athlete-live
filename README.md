@@ -3,6 +3,9 @@
 A coach watches the live heart rate of many athletes on one screen and sees at once who
 needs attention and whose sensor cannot be trusted.
 
+**[Open the demo](https://goyamjain06.github.io/athlete-live/)**. It is a replay: 10 minutes of
+recorded simulated data, played in a loop in your browser. No server runs behind it.
+
 All results and screenshots here use simulated devices. A real Bluetooth watch also works,
 see below. This is not a medical device.
 
@@ -51,6 +54,20 @@ watch/run.sh
 A Python script reads the watch and pipes one line per reading to the same C++ client,
 which queues and uploads it as usual. Ctrl+C stops both. For another watch, set
 `WATCH_NAME` to the name it advertises.
+
+## The replay demo
+
+`demo/` turns the same pages into a static site for GitHub Pages. A small script answers
+the pages' WebSocket and history requests from `demo/recording.json`, so the pages
+themselves are not changed. The recording was judged by the server's own rules, and was
+picked so that its end leads back into its start. To try it locally:
+
+```
+python3 demo/build.py
+python3 -m http.server 8080 --bind 127.0.0.1 --directory demo/build
+```
+
+Then open http://127.0.0.1:8080/athlete-live/.
 
 ## How it works
 
@@ -179,7 +196,13 @@ python3 -m venv .venv
 .venv/bin/pytest tests
 ```
 
-The watch tests replay recorded-style bytes, so they need no watch and no Bluetooth.
+The watch tests replay recorded-style bytes, so they need no watch and no Bluetooth. The
+replay demo has its own tests, which need no database:
+
+```
+cd ../demo
+../server/.venv/bin/pytest tests
+```
 
 One server test stops and restarts the database for a moment. The load tests start their
 own separate stack and take about 8 and 20 minutes:
