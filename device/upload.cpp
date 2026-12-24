@@ -49,7 +49,8 @@ public:
         // Shutdown waits for the current request, so the total must stay below
         // the 10 seconds Docker allows between SIGTERM and SIGKILL.
         curl_easy_setopt(curl_.get(), CURLOPT_CONNECTTIMEOUT_MS, 3000L);
-        curl_easy_setopt(curl_.get(), CURLOPT_TIMEOUT_MS, 5000L);
+        curl_easy_setopt(curl_.get(), CURLOPT_TIMEOUT_MS,
+                         static_cast<long>(kRequestTimeout.count()));
         // curl's default timeout uses SIGALRM, which is unsafe with threads.
         curl_easy_setopt(curl_.get(), CURLOPT_NOSIGNAL, 1L);
     }
@@ -92,7 +93,7 @@ std::string to_json(const UploadConfig& config, const std::string& session_id,
     std::string json = "{\"device_id\":\"" + config.device_id +
                        "\",\"session_id\":\"" + session_id +
                        "\",\"athlete_id\":" + std::to_string(config.athlete_id) +
-                       ",\"simulated\":true,\"samples\":[";
+                       ",\"simulated\":" + (config.simulated ? "true" : "false") + ",\"samples\":[";
     for (std::size_t i = 0; i < batch.size(); ++i) {
         const Sample& s = batch[i];
         if (i > 0) json += ',';

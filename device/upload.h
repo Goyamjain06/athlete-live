@@ -10,6 +10,7 @@
 #include "stop_signal.h"
 
 constexpr std::size_t kMaxBatch = 500;  // the server rejects larger batches
+constexpr std::chrono::milliseconds kRequestTimeout{5000};
 
 struct UploadConfig {
     std::string url;
@@ -17,6 +18,7 @@ struct UploadConfig {
     int athlete_id;
     std::chrono::milliseconds backoff_base;
     bool simulate_outages;
+    bool simulated = true;
 };
 
 enum class Outcome { Delivered, Retry, Rejected };

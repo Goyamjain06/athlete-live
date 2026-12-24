@@ -3,7 +3,8 @@
 A coach watches the live heart rate of many athletes on one screen and sees at once who
 needs attention and whose sensor cannot be trusted.
 
-All data comes from simulated devices. This is not a medical device.
+All results and screenshots here use simulated devices. A real Bluetooth watch also works,
+see below. This is not a medical device.
 
 - 5 minutes offline plus `kill -9`: 387 of 387 samples stored, 0 duplicates
 - 1,000 simulated athletes at 1 Hz on one laptop: p95 upload 20.8 ms, 0 errors
@@ -27,6 +28,29 @@ sensor spike that must not cause one.
 
 If port 8000 or 5432 is taken, set `SERVER_PORT` or `DB_PORT` first. Stop with Ctrl+C;
 `docker compose --profile demo down -v` also deletes the data.
+
+## Use a real watch
+
+Tested on a Mac with one watch, a Noise ColorFit Icon 2, which has the standard Bluetooth
+heart rate service. Docker on a Mac cannot use Bluetooth, so this part runs outside it. It
+needs the tools listed under Tests. Set it up once, while the server is running:
+
+```
+make -C device build/device
+python3 -m venv watch/.venv
+watch/.venv/bin/pip install -r watch/requirements.txt
+watch/add_athlete.sh
+```
+
+Then start it, and allow Bluetooth for your terminal when macOS asks:
+
+```
+watch/run.sh
+```
+
+A Python script reads the watch and pipes one line per reading to the same C++ client,
+which queues and uploads it as usual. Ctrl+C stops both. For another watch, set
+`WATCH_NAME` to the name it advertises.
 
 ## How it works
 
@@ -131,6 +155,7 @@ Raw results are in [`loadtest/results`](loadtest/results): `final-load-*`,
 - A heart rate that hovers around 180 bpm may never start an alert.
 - All thresholds are demo values for simulated data, not medical limits.
 - A device clock that runs behind always looks stale.
+- The tested watch keeps sending believable heart rates after it is taken off.
 
 The full list is in [KNOWN_LIMITS.md](KNOWN_LIMITS.md). What has to change before real use
 is in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
@@ -148,7 +173,13 @@ python3 -m venv .venv
 .venv/bin/pytest tests
 cd ../device
 make test
+cd ../watch
+python3 -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/pytest tests
 ```
+
+The watch tests replay recorded-style bytes, so they need no watch and no Bluetooth.
 
 One server test stops and restarts the database for a moment. The load tests start their
 own separate stack and take about 8 and 20 minutes:

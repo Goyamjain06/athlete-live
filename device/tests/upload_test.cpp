@@ -47,5 +47,9 @@ int main() {
           R"({"seq":3,"recorded_at":"2026-01-01T10:00:00.005Z","heart_rate":72,"motion_g":1.500000},)"
           R"({"seq":4,"recorded_at":"2026-01-01T10:00:01.000Z","heart_rate":null,"motion_g":null}]})");
 
+    const UploadConfig watch{"", "dev-1", 7, milliseconds(1), false, false};
+    CHECK(to_json(watch, "abc", {}) ==
+          R"({"device_id":"dev-1","session_id":"abc","athlete_id":7,"simulated":false,"samples":[]})");
+
     std::cout << "upload_test passed\n";
 }

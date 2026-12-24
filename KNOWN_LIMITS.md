@@ -30,6 +30,19 @@ Collected while building. The README has the most important ones.
   makes the server answer 409.
 - Rejected samples stay in the device's `rejected` table until someone looks.
 
+## Real watch
+
+- Off the wrist, the tested watch (Noise ColorFit Icon 2) kept sending about one reading
+  a second for the 43 seconds of the test. It still reported skin contact, and the values
+  kept changing. They cannot be told apart from real ones, so they are stored and shown
+  as good.
+- The recorded time is when a reading reached the Mac, not when the watch measured it.
+- Nothing is recorded while the client is not running.
+- The service sends no motion, so the high motion rule never applies.
+- Readings can be up to 1.8 seconds apart. The sudden jump rule only compares readings up
+  to 1.5 seconds apart, so it misses a jump across a longer gap.
+- The watch is found by its name. With two of the same model nearby, it could be either.
+
 ## Clocks
 
 - A device clock that runs behind always looks stale. The server cannot tell it
